@@ -4,13 +4,16 @@ use crate::error::StorageError;
 use rusqlite::Connection;
 
 /// Current released schema version bundled with this crate.
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 
 /// Bounded SQLite busy timeout in milliseconds.
 pub const BUSY_TIMEOUT_MS: u32 = 5_000;
 
 /// Baseline SQL migration converted from `docs/db.md`.
 pub const BASELINE_SQL: &str = include_str!("../migrations/001_baseline.sql");
+
+/// Desktop favourites and preferences migration.
+pub const DESKTOP_SQL: &str = include_str!("../migrations/002_desktop.sql");
 
 /// One forward SQLite migration step.
 #[derive(Debug, Clone, Copy)]
@@ -20,10 +23,16 @@ pub struct Migration {
 }
 
 /// Ordered forward migrations applied to fresh or older databases.
-pub const MIGRATIONS: [Migration; 1] = [Migration {
-    version: SCHEMA_VERSION,
-    sql: BASELINE_SQL,
-}];
+pub const MIGRATIONS: [Migration; 2] = [
+    Migration {
+        version: 1,
+        sql: BASELINE_SQL,
+    },
+    Migration {
+        version: 2,
+        sql: DESKTOP_SQL,
+    },
+];
 
 /// Configure required PRAGMAs on a connection and verify the applied settings.
 pub fn configure_connection(conn: &Connection, file_backed: bool) -> Result<(), StorageError> {

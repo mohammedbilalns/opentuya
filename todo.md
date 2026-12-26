@@ -125,15 +125,15 @@ Use this as the implementation tracker. Check a task only after its behavior is 
 
 ## 10 GTK4 desktop
 
-- [ ] Build the main window with home selector, room sidebar, favourites and connection status.
-- [ ] Add empty, loading, locked, offline, permission-denied and partial-support states.
-- [ ] Render all verified switch channels with independent room labels and keyboard navigation.
-- [ ] Show desired and confirmed state distinctly while a write is pending. Include the last observation time when stale.
-- [ ] Add the profile inspector, mapping verification screen and masked device diagnostics.
-- [ ] Add group previews with affected channel counts and a per-channel result panel.
-- [ ] Implement migration 002 for favourites and preferences. Filter favourites after permission changes.
+- [x] Build the main window with home selector, room sidebar, favourites and connection status.
+- [x] Add empty, loading, locked, offline, permission-denied and partial-support states.
+- [x] Render all verified switch channels with independent room labels and keyboard navigation.
+- [x] Show desired and confirmed state distinctly while a write is pending. Include the last observation time when stale.
+- [x] Add the profile inspector, mapping verification screen and masked device diagnostics.
+- [x] Add group previews with affected channel counts and a per-channel result panel.
+- [x] Implement migration 002 for favourites and preferences. Filter favourites after permission changes.
 - [ ] Test light and dark themes, high contrast, keyboard-only navigation and narrow window widths.
-- [ ] Ensure closing the main window frees window resources and leaves the daemon running.
+- [x] Ensure closing the main window frees window resources and leaves the daemon running.
 
 ## 11 Niri, tray and service lifecycle
 

@@ -2,6 +2,7 @@
 
 pub mod bootstrap;
 pub mod commands;
+pub mod desktop;
 pub mod enrollment;
 pub mod error;
 pub mod import;
@@ -21,6 +22,10 @@ pub use bootstrap::{
 pub use commands::{
     StoredCommand, StoredCommandStatus, StoredObservation, finish_command, get_command,
     insert_pending_command, mark_interrupted_pending_unknown, upsert_observation,
+};
+pub use desktop::{
+    ThemeMode, UserPreferences, get_user_preferences, list_authorized_favourites, remove_favourite,
+    save_user_preferences, set_favourite,
 };
 pub use enrollment::{
     ImportOutcome, ImportReport, KeyRotationResult, enroll_candidate, enroll_import,
@@ -44,9 +49,9 @@ pub use rooms::{
     remove_room, rename_room, suggest_group_channels,
 };
 pub use schema::{
-    BASELINE_SQL, BUSY_TIMEOUT_MS, MIGRATIONS, Migration, SCHEMA_VERSION, apply_migrations,
-    busy_timeout_ms, check_sqlite_capabilities, configure_connection, foreign_keys_enabled,
-    journal_mode, schema_version,
+    BASELINE_SQL, BUSY_TIMEOUT_MS, DESKTOP_SQL, MIGRATIONS, Migration, SCHEMA_VERSION,
+    apply_migrations, busy_timeout_ms, check_sqlite_capabilities, configure_connection,
+    foreign_keys_enabled, journal_mode, schema_version,
 };
 pub use secrets::{
     KEYRING_SERVICE, KeyringState, LocalKey, OsSecretStore, SecretRef, SecretStore,

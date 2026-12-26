@@ -340,12 +340,12 @@ fn authorized_channels_enforces_roles_grants_expiry_revocation_and_isolation() {
 #[test]
 fn failed_migration_rolls_back_and_newer_schema_is_refused() {
     let conn = open_migrated_memory();
-    let broken_v2 = Migration {
-        version: 2,
-        sql: "CREATE TABLE partial_v2 (id TEXT PRIMARY KEY) STRICT;
+    let broken_v3 = Migration {
+        version: 3,
+        sql: "CREATE TABLE partial_v3 (id TEXT PRIMARY KEY) STRICT;
               THIS IS INVALID SQL;",
     };
-    let set = [MIGRATIONS[0], broken_v2];
+    let set = [MIGRATIONS[0], MIGRATIONS[1], broken_v3];
     assert!(apply_migrations(&conn, &set).is_err());
 
     let version: u32 = conn
@@ -354,7 +354,7 @@ fn failed_migration_rolls_back_and_newer_schema_is_refused() {
     assert_eq!(version, SCHEMA_VERSION);
     let partial_exists: i64 = conn
         .query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'partial_v2';",
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'partial_v3';",
             [],
             |r| r.get(0),
         )
@@ -368,9 +368,69 @@ fn failed_migration_rolls_back_and_newer_schema_is_refused() {
         apply_migrations(&conn, &MIGRATIONS),
         Err(StorageError::NewerSchema {
             found: 99,
-            supported: 1
+            supported: 2
         })
     ));
+}
+
+#[test]
+fn upgrades_populated_v1_to_v2_and_filters_favourites_after_permission_changes() {
+    let conn = Connection::open_in_memory().expect("open memory db");
+    configure_connection(&conn, false).expect("configure");
+    check_sqlite_capabilities(&conn).expect("capabilities");
+    assert_eq!(apply_migrations(&conn, &MIGRATIONS[..1]).expect("v1"), 1);
+
+    conn.execute_batch(
+        "INSERT INTO users VALUES ('u_owner','Owner','local://tuyad','owner');
+         INSERT INTO users VALUES ('u_guest','Guest','idp','guest');
+         INSERT INTO homes (id,name,timezone,owner_id) VALUES ('h1','H1','UTC','u_owner');
+         INSERT INTO members VALUES ('h1','u_guest','guest',NULL);
+         INSERT INTO devices (home_id,id,vendor_id,name) VALUES ('h1','d1','v1','Dev1');
+         INSERT INTO channels (home_id,id,device_id,name,kind,lan_dp,lan_verified) VALUES
+           ('h1','c1','d1','Porch','switch',1,1),
+           ('h1','c2','d1','Hall','switch',2,1);
+         INSERT INTO grants VALUES ('h1','u_guest','c1','control');
+         INSERT INTO grants VALUES ('h1','u_guest','c2','view');",
+    )
+    .expect("seed v1");
+
+    // Forward-migrate populated v1 DB to v2 and verify existing data stays intact.
+    assert_eq!(apply_migrations(&conn, &MIGRATIONS).expect("v2"), 2);
+
+    let h1 = HomeId::new("h1").expect("h1");
+    let guest = UserId::new("u_guest").expect("guest");
+    let c1 = ChannelId::new("c1").expect("c1");
+    let c2 = ChannelId::new("c2").expect("c2");
+    tuya_storage::set_favourite(&conn, &h1, &guest, &c1, 0).expect("fav c1");
+    tuya_storage::set_favourite(&conn, &h1, &guest, &c2, 1).expect("fav c2");
+
+    let before =
+        tuya_storage::list_authorized_favourites(&conn, &h1, &guest, 1_000).expect("before");
+    assert_eq!(before.len(), 2);
+
+    // Revoke c2 grant: favourite disappears immediately on read.
+    conn.execute(
+        "DELETE FROM grants WHERE home_id = 'h1' AND user_id = 'u_guest' AND channel_id = 'c2';",
+        [],
+    )
+    .expect("revoke c2");
+    let after = tuya_storage::list_authorized_favourites(&conn, &h1, &guest, 1_000).expect("after");
+    assert_eq!(after.len(), 1);
+    assert_eq!(after[0].id, c1);
+
+    // Persist and read back desktop preferences.
+    let prefs = tuya_storage::UserPreferences {
+        user_id: guest.clone(),
+        theme: tuya_storage::ThemeMode::Dark,
+        high_contrast: true,
+        last_home_id: Some(h1),
+        updated_ms: 2_000,
+    };
+    tuya_storage::save_user_preferences(&conn, &prefs).expect("save prefs");
+    assert_eq!(
+        tuya_storage::get_user_preferences(&conn, &guest).expect("get prefs"),
+        Some(prefs)
+    );
 }
 
 #[test]
