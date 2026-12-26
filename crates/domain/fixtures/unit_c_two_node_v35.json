@@ -1,0 +1,79 @@
+{
+  "dps": {
+    "1": {
+      "candidate_master_disabled": false,
+      "candidate_timer_readonly": false,
+      "observed_false_to_true": true,
+      "observed_true_to_false": true,
+      "type": "bool",
+      "updates": 7
+    },
+    "14": {
+      "candidate_master_disabled": false,
+      "candidate_timer_readonly": false,
+      "observed_false_to_true": false,
+      "observed_true_to_false": false,
+      "type": "string",
+      "updates": 1
+    },
+    "17": {
+      "candidate_master_disabled": false,
+      "candidate_timer_readonly": false,
+      "observed_false_to_true": false,
+      "observed_true_to_false": false,
+      "type": "string",
+      "updates": 1
+    },
+    "18": {
+      "candidate_master_disabled": false,
+      "candidate_timer_readonly": false,
+      "observed_false_to_true": false,
+      "observed_true_to_false": false,
+      "type": "string",
+      "updates": 1
+    },
+    "19": {
+      "candidate_master_disabled": false,
+      "candidate_timer_readonly": false,
+      "observed_false_to_true": false,
+      "observed_true_to_false": false,
+      "type": "string",
+      "updates": 1
+    },
+    "2": {
+      "candidate_master_disabled": false,
+      "candidate_timer_readonly": false,
+      "observed_false_to_true": true,
+      "observed_true_to_false": true,
+      "type": "bool",
+      "updates": 7
+    },
+    "47": {
+      "candidate_master_disabled": false,
+      "candidate_timer_readonly": false,
+      "observed_false_to_true": false,
+      "observed_true_to_false": false,
+      "type": "string",
+      "updates": 1
+    },
+    "7": {
+      "candidate_master_disabled": false,
+      "candidate_timer_readonly": true,
+      "observed_false_to_true": false,
+      "observed_true_to_false": false,
+      "type": "integer",
+      "updates": 1
+    },
+    "8": {
+      "candidate_master_disabled": false,
+      "candidate_timer_readonly": true,
+      "observed_false_to_true": false,
+      "observed_true_to_false": false,
+      "type": "integer",
+      "updates": 1
+    }
+  },
+  "label": "unit_c_two_node",
+  "protocol": "3.5",
+  "schema": "opentuya.sanitized_probe_fixture.v1"
+}

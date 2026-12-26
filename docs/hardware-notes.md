@@ -8,12 +8,32 @@ Sanitized observations from section 03 of [todo.md](../todo.md#03-prove-the-azio
 |---|---:|---|---|---|
 | A | 8 | Not on current network | Pending | Pending |
 | B | 8 | Not on current network | Pending | Pending |
-| C | 2 | Discovered via LAN broadcast (`tuya-probe discover`) | `V3_5` | Pending owner-provided device ID and local key |
+| C | 2 | Discovered via LAN broadcast (`tuya-probe discover`) | `V3_5` | Verified locally (DPs 1 & 2, write+restore, Smart Life open, WAN off) |
+
+## Unit C (`V3_5`, 2-node) sanitized observations
+
+Captured read-only with listener attached before `query()` (all string values omitted). Saved regression fixture: [unit_c_two_node_v35.json](../crates/domain/fixtures/unit_c_two_node_v35.json).
+
+| DP | Type | Manual flips | Notes |
+|---:|---|---|---|
+| 1 | `bool` | `off->on` and `on->off` confirmed (`updates=7`) | Verified switch input/report |
+| 2 | `bool` | `off->on` and `on->off` confirmed (`updates=7`) | Verified switch input/report |
+| 7 | `integer` | unchanged (`updates=1`) | Likely timer (`0`); keep read-only |
+| 8 | `integer` | unchanged (`updates=1`) | Likely timer (`0`); keep read-only |
+| 14 | `string` (len 6) | unchanged (`updates=1`) | Unknown property; keep read-only |
+| 17 | `string` (len 0) | unchanged (`updates=1`) | Unknown property; keep read-only |
+| 18 | `string` (len 0) | unchanged (`updates=1`) | Unknown property; keep read-only |
+| 19 | `string` (len 0) | unchanged (`updates=1`) | Unknown property; keep read-only |
+| 47 | `string` (len 4) | unchanged (`updates=1`) | Unknown property; keep read-only |
+
+DP `13` (master control) was **not** present on this 2-node unit.
 
 ## Connection contention and unsupported channels
 
-- Not yet tested (requires an authenticated `V3_5` session using the owner-provided local key).
-- Record any Smart Life app contention, dropped pushes, timer DPs, or unsupported channels here after running the live watch and write checks below.
+- DPs 7, 8 (`integer`), and 14, 17, 18, 19, 47 (`string`) stayed unchanged across manual flips and remain read-only/unsupported as switch controls.
+- DP 1 explicit write (`true`) + `--restore` switched the physical load on and back off with fresh matching reports while Smart Life was open; DP 1/2 manual pushes continued arriving with no reported contention.
+- WAN-disconnected test (Wi-Fi LAN active) passed.
+- **M0 exit met on Unit C (2-node, `V3_5`)**. Units A and B (8-node) still need independent verification when on their network.
 
 ## Next commands (read-only first)
 

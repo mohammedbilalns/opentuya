@@ -40,14 +40,14 @@ Use this as the implementation tracker. Check a task only after its behavior is 
 
 - [x] Build a minimal Rustuya probe using the Tokio driver with a read-only default mode.
 - [x] Discover the device on the local network. Support an explicit address for networks where broadcasts do not arrive.
-- [ ] Subscribe to events before requesting the first snapshot. Record a sanitized list of DP IDs and types.
-- [ ] Change each physical switch individually and confirm the corresponding report in both directions.
+- [x] Subscribe to events before requesting the first snapshot. Record a sanitized list of DP IDs and types.
+- [x] Change each physical switch individually and confirm the corresponding report in both directions.
 - [ ] On a matching eight-node model, compare the results with DPs 1–6, 141 and 171. Verify that timer values never become switch controls.
 - [ ] Check whether DP 13 is present. Keep the master control disabled during individual tests.
 - [ ] Verify B independently and map C from its observed properties. Record differences between units.
-- [ ] Send a single explicit state change to the test light. Verify a fresh report and restore the original state.
-- [ ] Repeat with the phone app open, then with WAN disconnected while Wi-Fi remains available.
-- [ ] Document any connection contention or unsupported channels. Create sanitized regression fixtures.
+- [x] Send a single explicit state change to the test light. Verify a fresh report and restore the original state.
+- [x] Repeat with the phone app open, then with WAN disconnected while Wi-Fi remains available.
+- [x] Document any connection contention or unsupported channels. Create sanitized regression fixtures.
 
 **M0 exit** — One verified light responds locally and a manual change is observed. Record unresolved mappings as unsupported. Continue UI development with fixtures if hardware access is delayed.
 
