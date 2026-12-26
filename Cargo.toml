@@ -12,6 +12,7 @@ members = [
     "crates/profiles",
     "crates/sharing",
     "crates/storage",
+    "crates/tuya-cloud",
 ]
 
 [workspace.package]

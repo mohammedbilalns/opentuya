@@ -3359,6 +3359,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tuya-cloud"
+version = "0.1.0"
+dependencies = [
+ "rusqlite",
+ "tuya-domain",
+ "tuya-storage",
+]
+
+[[package]]
 name = "tuya-desktop"
 version = "0.1.0"
 dependencies = [

@@ -199,14 +199,14 @@ Use this as the implementation tracker. Check a task only after its behavior is 
 
 - [ ] Obtain an independently authorized developer configuration. Keep shared provider secrets out of distributed binaries.
 - [ ] Validate the supported onboarding flow. Ship QR login only after independent client authorization is confirmed.
-- [ ] Build one client and token store per provider, region and account. Verify that refresh is serialized per account.
-- [ ] Implement migration 003 for capability results, upstream membership snapshots and sync cursors.
-- [ ] Import homes, rooms, device identifiers, supported functions and status with pagination.
-- [ ] Match imports to local devices using verified identifiers and owner confirmation for ambiguous cases.
-- [ ] Preserve local labels and groups on resync. Preview removals and disable unavailable controls.
-- [ ] Test separate India and UAE account fixtures with overlapping upstream IDs and isolated tokens.
-- [ ] Handle revoked authorization, service quota errors and temporary outages without blocking LAN commands.
-- [ ] Add explicit cloud fallback only for verified equivalent capabilities. Test pre-dispatch LAN failure and post-dispatch timeout separately.
+- [x] Build one client and token store per provider, region and account. Verify that refresh is serialized per account.
+- [x] Implement migration 003 for capability results, upstream membership snapshots and sync cursors.
+- [x] Import homes, rooms, device identifiers, supported functions and status with pagination.
+- [x] Match imports to local devices using verified identifiers and owner confirmation for ambiguous cases.
+- [x] Preserve local labels and groups on resync. Preview removals and disable unavailable controls.
+- [x] Test separate India and UAE account fixtures with overlapping upstream IDs and isolated tokens.
+- [x] Handle revoked authorization, service quota errors and temporary outages without blocking LAN commands.
+- [x] Add explicit cloud fallback only for verified equivalent capabilities. Test pre-dispatch LAN failure and post-dispatch timeout separately.
 
 ## 17 Native Smart Life sharing
 

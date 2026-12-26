@@ -340,12 +340,12 @@ fn authorized_channels_enforces_roles_grants_expiry_revocation_and_isolation() {
 #[test]
 fn failed_migration_rolls_back_and_newer_schema_is_refused() {
     let conn = open_migrated_memory();
-    let broken_v3 = Migration {
-        version: 3,
-        sql: "CREATE TABLE partial_v3 (id TEXT PRIMARY KEY) STRICT;
+    let broken_v4 = Migration {
+        version: 4,
+        sql: "CREATE TABLE partial_v4 (id TEXT PRIMARY KEY) STRICT;
               THIS IS INVALID SQL;",
     };
-    let set = [MIGRATIONS[0], MIGRATIONS[1], broken_v3];
+    let set = [MIGRATIONS[0], MIGRATIONS[1], MIGRATIONS[2], broken_v4];
     assert!(apply_migrations(&conn, &set).is_err());
 
     let version: u32 = conn
@@ -354,7 +354,7 @@ fn failed_migration_rolls_back_and_newer_schema_is_refused() {
     assert_eq!(version, SCHEMA_VERSION);
     let partial_exists: i64 = conn
         .query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'partial_v3';",
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'partial_v4';",
             [],
             |r| r.get(0),
         )
@@ -368,7 +368,7 @@ fn failed_migration_rolls_back_and_newer_schema_is_refused() {
         apply_migrations(&conn, &MIGRATIONS),
         Err(StorageError::NewerSchema {
             found: 99,
-            supported: 2
+            supported: 3
         })
     ));
 }
@@ -394,8 +394,11 @@ fn upgrades_populated_v1_to_v2_and_filters_favourites_after_permission_changes()
     )
     .expect("seed v1");
 
-    // Forward-migrate populated v1 DB to v2 and verify existing data stays intact.
-    assert_eq!(apply_migrations(&conn, &MIGRATIONS).expect("v2"), 2);
+    // Forward-migrate populated v1 DB to latest (v3) and verify existing data stays intact.
+    assert_eq!(
+        apply_migrations(&conn, &MIGRATIONS).expect("v3"),
+        SCHEMA_VERSION
+    );
 
     let h1 = HomeId::new("h1").expect("h1");
     let guest = UserId::new("u_guest").expect("guest");

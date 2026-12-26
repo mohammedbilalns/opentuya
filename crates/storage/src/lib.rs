@@ -49,7 +49,7 @@ pub use rooms::{
     remove_room, rename_room, suggest_group_channels,
 };
 pub use schema::{
-    BASELINE_SQL, BUSY_TIMEOUT_MS, DESKTOP_SQL, MIGRATIONS, Migration, SCHEMA_VERSION,
+    BASELINE_SQL, BUSY_TIMEOUT_MS, CLOUD_SQL, DESKTOP_SQL, MIGRATIONS, Migration, SCHEMA_VERSION,
     apply_migrations, busy_timeout_ms, check_sqlite_capabilities, configure_connection,
     foreign_keys_enabled, journal_mode, schema_version,
 };
