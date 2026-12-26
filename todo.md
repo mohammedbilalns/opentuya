@@ -26,15 +26,15 @@ Use this as the implementation tracker. Check a task only after its behavior is 
 
 ## 02 Rust workspace and development fixtures
 
-- [ ] Initialize a Cargo workspace with `tuyad`, `tuyactl` and a small shared domain crate.
-- [ ] Pin the Rust toolchain, commit the application lockfile and define supported Linux targets.
-- [ ] Add optional desktop, sharing and cloud features. Verify that the core builds with them disabled.
-- [ ] Set up formatting, Clippy, unit tests and a release build in CI.
-- [ ] Ignore private exports, SQLite sidecars, local configuration and unredacted traces.
-- [ ] Define typed home, device, channel, user and request IDs. Keep display names editable.
-- [ ] Create synthetic fixtures for eight-channel, two-channel, unknown and offline devices.
-- [ ] Implement a fake adapter with controllable time, delayed reports, disconnects and duplicate events.
-- [ ] Add a test that fails if example identifiers or trace output contain configured test secrets.
+- [x] Initialize a Cargo workspace with `tuyad`, `tuyactl` and a small shared domain crate.
+- [x] Pin the Rust toolchain, commit the application lockfile and define supported Linux targets.
+- [x] Add optional desktop, sharing and cloud features. Verify that the core builds with them disabled.
+- [x] Set up formatting, Clippy, unit tests and a release build in CI.
+- [x] Ignore private exports, SQLite sidecars, local configuration and unredacted traces.
+- [x] Define typed home, device, channel, user and request IDs. Keep display names editable.
+- [x] Create synthetic fixtures for eight-channel, two-channel, unknown and offline devices.
+- [x] Implement a fake adapter with controllable time, delayed reports, disconnects and duplicate events.
+- [x] Add a test that fails if example identifiers or trace output contain configured test secrets.
 
 ## 03 Prove the Aziot mappings
 

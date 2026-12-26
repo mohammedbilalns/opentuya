@@ -1,0 +1,20 @@
+[workspace]
+resolver = "3"
+members = [
+    "apps/tuyad",
+    "apps/tuyactl",
+    "crates/domain",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.dependencies]
+serde = { version = "1.0", default-features = false, features = ["derive", "std"] }
+tuya-domain = { path = "crates/domain" }

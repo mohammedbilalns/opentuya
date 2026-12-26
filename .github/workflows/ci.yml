@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check-test-build:
+    name: Format, lint, test, and build (x86_64 Linux)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install
+
+      - name: Show toolchain
+        run: rustc --version && cargo --version
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Clippy (default core)
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Clippy (tuyad minimal core)
+        run: cargo clippy -p tuyad --no-default-features --all-targets --locked -- -D warnings
+
+      - name: Clippy (all features)
+        run: cargo clippy --workspace --all-features --all-targets --locked -- -D warnings
+
+      - name: Test (default core)
+        run: cargo test --workspace --locked
+
+      - name: Test (all features)
+        run: cargo test --workspace --all-features --locked
+
+      - name: Release build (default core)
+        run: cargo build --workspace --release --locked
+
+      - name: Check secondary Linux target (aarch64-unknown-linux-gnu)
+        run: |
+          rustup target add aarch64-unknown-linux-gnu
+          cargo check --workspace --no-default-features --locked --target aarch64-unknown-linux-gnu
