@@ -184,12 +184,12 @@ Use this as the implementation tracker. Check a task only after its behavior is 
 
 ## 15 Shared-home acceptance tests
 
-- [ ] Create homes H1 and H2 with deliberately overlapping child IDs and separate owners.
-- [ ] Test owner, admin, member, guest and nonmember access for every route and event type.
-- [ ] Give a guest view access to one channel and control access to a second. Verify that a third stays hidden.
-- [ ] Confirm a guest cannot change a read-only channel through a group or an automation.
-- [ ] Attempt a cross-home channel reference in a controlled fixture and verify rejection before dispatch.
-- [ ] Revoke a guest while their dashboard is open. Confirm no further state or control access.
+- [x] Create homes H1 and H2 with deliberately overlapping child IDs and separate owners.
+- [x] Test owner, admin, member, guest and nonmember access for every route and event type.
+- [x] Give a guest view access to one channel and control access to a second. Verify that a third stays hidden.
+- [x] Confirm a guest cannot change a read-only channel through a group or an automation.
+- [x] Attempt a cross-home channel reference in a controlled fixture and verify rejection before dispatch.
+- [x] Revoke a guest while their dashboard is open. Confirm no further state or control access.
 - [ ] Transfer service ownership of the hardware from the laptop to the always-on host. Stop the former device manager before starting the new one.
 - [ ] Verify cold boot, credential availability and a phone command without opening the desktop UI.
 

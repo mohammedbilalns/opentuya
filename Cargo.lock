@@ -3426,6 +3426,7 @@ dependencies = [
  "sha2 0.10.9",
  "subtle",
  "tokio",
+ "tuya-device-manager",
  "tuya-domain",
  "tuya-storage",
 ]

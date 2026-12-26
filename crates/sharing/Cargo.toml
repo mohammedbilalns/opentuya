@@ -24,3 +24,4 @@ tuya-storage = { path = "../storage" }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "macros", "io-util", "time"] }
+tuya-device-manager = { path = "../device-manager" }
