@@ -38,8 +38,8 @@ Use this as the implementation tracker. Check a task only after its behavior is 
 
 ## 03 Prove the Aziot mappings
 
-- [ ] Build a minimal Rustuya probe using the Tokio driver with a read-only default mode.
-- [ ] Discover the device on the local network. Support an explicit address for networks where broadcasts do not arrive.
+- [x] Build a minimal Rustuya probe using the Tokio driver with a read-only default mode.
+- [x] Discover the device on the local network. Support an explicit address for networks where broadcasts do not arrive.
 - [ ] Subscribe to events before requesting the first snapshot. Record a sanitized list of DP IDs and types.
 - [ ] Change each physical switch individually and confirm the corresponding report in both directions.
 - [ ] On a matching eight-node model, compare the results with DPs 1–6, 141 and 171. Verify that timer values never become switch controls.

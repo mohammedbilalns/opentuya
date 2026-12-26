@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "apps/tuyad",
     "apps/tuyactl",
+    "apps/tuya-probe",
     "crates/domain",
 ]
 
