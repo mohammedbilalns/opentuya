@@ -1,158 +1,119 @@
 //! Main GTK4 / Libadwaita shell wired live to `tuyad` (zero demo/synthetic fixtures).
 
-use crate::gui_admin::{build_backup_audit_page, build_cloud_page, build_inspector_page};
 use crate::gui_automation::build_automation_page;
-use crate::gui_controls::{build_favourites_page, build_groups_page, build_rooms_page};
 use crate::gui_devices::build_devices_page;
-use crate::gui_helpers::{UiCtx, action_btn, s};
+use crate::gui_helpers::{UiCtx, VoidCallback, s};
+use crate::gui_home::build_home_page;
+use crate::gui_settings::build_settings_page;
+use crate::gui_shell::{
+    HeaderWidgets, OfflineWidgets, ShellLayout, build_header, build_offline_page,
+    build_shell_layout, wire_home_dropdown, wire_tab_stack,
+};
+use crate::gui_theme::{
+    ThemeWiring, install_high_contrast_css, load_theme_prefs, wire_theme_controls,
+};
 use adw::glib;
 use adw::prelude::*;
 use gtk4 as gtk;
 use libadwaita as adw;
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::cell::RefCell;
 use std::rc::Rc;
 use tuya_desktop::ipc_client::DesktopIpcClient;
-use tuya_desktop::model::NARROW_WIDTH_PX;
 
-const APP_ID: &str = "dev.opentuya.Desktop";
-
-const HIGH_CONTRAST_CSS: &str = "
-.high-contrast-root button, .high-contrast-root row {
-  outline: 2px solid currentColor;
-  font-weight: 600;
-}
-";
-
-const NAV_ITEMS: [(&str, &str); 9] = [
-    ("favourites", "Favourites"),
-    ("rooms", "Controls & Rooms"),
-    ("devices", "Devices & Import"),
-    ("groups", "Groups"),
-    ("automation", "Scenes & Automation"),
-    ("sharing", "Homes & Sharing"),
-    ("cloud", "Cloud & Native Sharing"),
-    ("inspector", "Inspector & Profiles"),
-    ("backup", "Backup & Audit"),
-];
-
-pub fn run_gtk(client: DesktopIpcClient) -> i32 {
-    let app = adw::Application::builder().application_id(APP_ID).build();
-    let shared_client = Rc::new(client);
-
-    app.connect_activate(move |app| {
-        build_main_window(app, (*shared_client).clone());
-    });
-
-    if app.run() == glib::ExitCode::SUCCESS {
-        0
-    } else {
-        1
-    }
-}
-
-fn build_main_window(app: &adw::Application, client: DesktopIpcClient) {
+pub(crate) fn build_main_window(app: &adw::Application, client: DesktopIpcClient) {
     let selected_home: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
-    let active_page: Rc<RefCell<String>> = Rc::new(RefCell::new("favourites".to_owned()));
+    let active_tab: Rc<RefCell<String>> = Rc::new(RefCell::new("home".to_owned()));
+    let room_filter: Rc<RefCell<String>> = Rc::new(RefCell::new("all".to_owned()));
+    let theme_dark = Rc::new(RefCell::new(false));
+    let high_contrast = Rc::new(RefCell::new(false));
+    let updating_theme = Rc::new(RefCell::new(false));
+    let syncing_tab = Rc::new(RefCell::new(false));
+    let prefs_loaded = Rc::new(RefCell::new(false));
 
-    let status_label = gtk::Label::new(Some("Connecting…"));
-    status_label.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    status_label.set_max_width_chars(22);
-    let home_dropdown = gtk::DropDown::new(None::<gtk::StringList>, gtk::Expression::NONE);
-    home_dropdown.set_tooltip_text(Some("Select home"));
-    home_dropdown.set_hexpand(false);
-    let refresh_btn = action_btn("Refresh", false);
-    let theme_btn = gtk::ToggleButton::with_label("Dark");
-    theme_btn.set_valign(gtk::Align::Center);
-    let contrast_btn = gtk::ToggleButton::with_label("Contrast");
-    contrast_btn.set_valign(gtk::Align::Center);
+    let HeaderWidgets {
+        header,
+        status_label,
+        home_dropdown,
+        refresh_btn,
+        theme_btn,
+    } = build_header();
 
-    let header = adw::HeaderBar::new();
-    header.set_title_widget(Some(&home_dropdown));
-    header.pack_start(&status_label);
-    header.pack_end(&contrast_btn);
-    header.pack_end(&theme_btn);
-    header.pack_end(&refresh_btn);
+    install_high_contrast_css();
 
-    let sidebar_list = gtk::ListBox::new();
-    sidebar_list.set_selection_mode(gtk::SelectionMode::Single);
-    sidebar_list.add_css_class("navigation-sidebar");
-    for (_, label) in NAV_ITEMS {
-        let row = adw::ActionRow::builder()
-            .use_markup(false)
-            .title(label)
-            .build();
-        row.set_focusable(true);
-        sidebar_list.append(&row);
-    }
-    let sidebar_scroll = gtk::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .child(&sidebar_list)
-        .vexpand(true)
+    let view_stack = adw::ViewStack::new();
+    view_stack.set_vexpand(true);
+    let switcher_bar = adw::ViewSwitcherBar::builder()
+        .stack(&view_stack)
+        .reveal(true)
         .build();
-    let sidebar_page = adw::NavigationPage::builder()
-        .title("OpenTuya")
-        .child(&sidebar_scroll)
-        .build();
+    let main_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    main_box.set_vexpand(true);
+    main_box.append(&view_stack);
+    main_box.append(&switcher_bar);
 
-    let content_stack = gtk::Stack::new();
-    content_stack.set_hexpand(true);
-    let content_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
-    content_box.append(&header);
-    content_box.append(&content_stack);
-    let content_page = adw::NavigationPage::builder()
-        .title("OpenTuya")
-        .child(&content_box)
-        .build();
-    let split_view = adw::NavigationSplitView::builder()
-        .min_sidebar_width(200.0)
-        .max_sidebar_width(240.0)
-        .sidebar_width_fraction(0.24)
-        .sidebar(&sidebar_page)
-        .content(&content_page)
-        .build();
+    let OfflineWidgets {
+        page: offline_page,
+        retry_btn,
+    } = build_offline_page();
 
-    let provider = gtk::CssProvider::new();
-    provider.load_from_string(HIGH_CONTRAST_CSS);
-    if let Some(display) = gtk::gdk::Display::default() {
-        gtk::style_context_add_provider_for_display(
-            &display,
-            &provider,
-            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
-        );
-    }
+    let ShellLayout {
+        content_box,
+        root_stack,
+    } = build_shell_layout(&header, &main_box, &offline_page);
 
     let window = adw::ApplicationWindow::builder()
         .application(app)
         .title("OpenTuya")
-        .default_width(1040)
-        .default_height(680)
-        .content(&split_view)
+        .default_width(960)
+        .default_height(720)
+        .content(&content_box)
         .build();
 
-    let breakpoint = adw::Breakpoint::new(adw::BreakpointCondition::new_length(
-        adw::BreakpointConditionLengthType::MaxWidth,
-        f64::from(NARROW_WIDTH_PX),
-        adw::LengthUnit::Px,
-    ));
-    breakpoint.add_setter(&split_view, "collapsed", Some(&true.to_value()));
-    window.add_breakpoint(breakpoint);
-
-    let refresh_cb: Rc<RefCell<Box<dyn Fn()>>> = Rc::new(RefCell::new(Box::new(|| {})));
+    let refresh_cb: VoidCallback = Rc::new(RefCell::new(Box::new(|| {})));
+    let switch_tab_slot = wire_tab_stack(
+        view_stack.clone(),
+        Rc::clone(&active_tab),
+        Rc::clone(&syncing_tab),
+    );
+    let (apply_theme_slot, apply_contrast_slot) = wire_theme_controls(ThemeWiring {
+        client: client.clone(),
+        selected_home: Rc::clone(&selected_home),
+        theme_dark: Rc::clone(&theme_dark),
+        high_contrast: Rc::clone(&high_contrast),
+        updating_theme: Rc::clone(&updating_theme),
+        refresh: Rc::clone(&refresh_cb),
+        theme_btn: theme_btn.clone(),
+        window: window.clone(),
+    });
     let home_ids_slot: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
     let updating_homes: Rc<RefCell<bool>> = Rc::new(RefCell::new(false));
 
     let client_r = client.clone();
-    let stack_r = content_stack.clone();
+    let stack_r = view_stack.clone();
+    let root_r = root_stack.clone();
+    let offline_r = offline_page.clone();
     let status_r = status_label.clone();
     let dd_r = home_dropdown.clone();
+    let btn_r = theme_btn.clone();
+    let win_r = window.clone();
     let home_r = Rc::clone(&selected_home);
-    let page_r = Rc::clone(&active_page);
+    let tab_r = Rc::clone(&active_tab);
+    let room_r = Rc::clone(&room_filter);
+    let dark_r = Rc::clone(&theme_dark);
+    let contrast_r = Rc::clone(&high_contrast);
+    let guard_r = Rc::clone(&updating_theme);
+    let syncing_r = Rc::clone(&syncing_tab);
+    let loaded_r = Rc::clone(&prefs_loaded);
     let ids_r = Rc::clone(&home_ids_slot);
     let upd_r = Rc::clone(&updating_homes);
     let cb_slot_r = Rc::clone(&refresh_cb);
+    let switch_slot_r = Rc::clone(&switch_tab_slot);
+    let apply_theme_r = Rc::clone(&apply_theme_slot);
+    let apply_contrast_r = Rc::clone(&apply_contrast_slot);
 
     let do_refresh = move || {
+        *syncing_r.borrow_mut() = true;
         while let Some(child) = stack_r.first_child() {
             stack_r.remove(&child);
         }
@@ -182,130 +143,88 @@ fn build_main_window(app: &adw::Application, client: DesktopIpcClient) {
 
                 status_r.set_text("Connected");
                 status_r.set_tooltip_text(Some("Connected to tuyad"));
+
+                if !*loaded_r.borrow() {
+                    *loaded_r.borrow_mut() = true;
+                    load_theme_prefs(&snap, &dark_r, &contrast_r, &guard_r, &btn_r, &win_r);
+                }
+
                 let ctx = UiCtx {
                     client: client_r.clone(),
                     snapshot: snap,
                     home_id,
                     status_label: status_r.clone(),
                     refresh: Rc::clone(&cb_slot_r),
+                    switch_tab: Rc::clone(&switch_slot_r),
+                    room_filter: Rc::clone(&room_r),
+                    theme_dark: Rc::clone(&dark_r),
+                    high_contrast: Rc::clone(&contrast_r),
+                    apply_theme: Rc::clone(&apply_theme_r),
+                    apply_contrast: Rc::clone(&apply_contrast_r),
                 };
-                stack_r.add_named(&build_favourites_page(&ctx), Some("favourites"));
-                stack_r.add_named(&build_rooms_page(&ctx), Some("rooms"));
-                stack_r.add_named(&build_devices_page(&ctx), Some("devices"));
-                stack_r.add_named(&build_groups_page(&ctx), Some("groups"));
-                stack_r.add_named(&build_automation_page(&ctx), Some("automation"));
-                stack_r.add_named(
-                    &crate::gui_sharing::build_sharing_page(&ctx),
-                    Some("sharing"),
+                stack_r.add_titled_with_icon(
+                    &build_home_page(&ctx),
+                    Some("home"),
+                    "Home",
+                    "go-home-symbolic",
                 );
-                stack_r.add_named(&build_cloud_page(&ctx), Some("cloud"));
-                stack_r.add_named(&build_inspector_page(&ctx), Some("inspector"));
-                stack_r.add_named(&build_backup_audit_page(&ctx), Some("backup"));
-                let cur = page_r.borrow().clone();
-                stack_r.set_visible_child_name(&cur);
+                stack_r.add_titled_with_icon(
+                    &build_devices_page(&ctx),
+                    Some("devices"),
+                    "Devices",
+                    "preferences-system-devices-symbolic",
+                );
+                stack_r.add_titled_with_icon(
+                    &build_automation_page(&ctx),
+                    Some("automation"),
+                    "Scenes",
+                    "alarm-symbolic",
+                );
+                stack_r.add_titled_with_icon(
+                    &build_settings_page(&ctx),
+                    Some("settings"),
+                    "Settings",
+                    "emblem-system-symbolic",
+                );
+                let current = tab_r.borrow().clone();
+                if stack_r.child_by_name(&current).is_some() {
+                    stack_r.set_visible_child_name(&current);
+                } else {
+                    *tab_r.borrow_mut() = "home".to_owned();
+                    stack_r.set_visible_child_name("home");
+                }
+                root_r.set_visible_child_name("main");
             }
             Err(err) => {
                 status_r.set_text("Daemon offline");
-                let retry_btn = action_btn("Retry Connection", true);
-                let cb_retry = Rc::clone(&cb_slot_r);
-                retry_btn.connect_clicked(move |_| (cb_retry.borrow())());
-                let page = adw::StatusPage::builder()
-                    .title("tuyad is offline")
-                    .description(format!(
-                        "{err}\n\nStart the controller daemon first:\n  tuyad\n  or: systemctl --user start tuyad.service"
-                    ))
-                    .child(&retry_btn)
-                    .build();
-                stack_r.add_named(&page, Some("offline"));
-                stack_r.set_visible_child_name("offline");
+                status_r.set_tooltip_text(Some(&err));
+                offline_r.set_description(Some(&format!(
+                    "{err}\n\nStart the controller daemon first:\n  tuyad\n  or: systemctl --user start tuyad.service"
+                )));
+                root_r.set_visible_child_name("offline");
             }
         }
+        *syncing_r.borrow_mut() = false;
     };
 
     *refresh_cb.borrow_mut() = Box::new(do_refresh);
 
-    let stack_nav = content_stack.clone();
-    let page_nav = Rc::clone(&active_page);
-    sidebar_list.connect_row_selected(move |_, row| {
-        let idx = usize::try_from(row.map_or(0, |r| r.index())).unwrap_or(0);
-        if let Some((key, _)) = NAV_ITEMS.get(idx) {
-            *page_nav.borrow_mut() = (*key).to_owned();
-            if stack_nav.child_by_name(key).is_some() {
-                stack_nav.set_visible_child_name(key);
-            }
-        }
-    });
+    let cb_retry = Rc::clone(&refresh_cb);
+    retry_btn.connect_clicked(move |_| (cb_retry.borrow())());
 
-    let cb_dd = Rc::clone(&refresh_cb);
-    let ids_dd = Rc::clone(&home_ids_slot);
-    let home_dd = Rc::clone(&selected_home);
-    let upd_dd = Rc::clone(&updating_homes);
-    home_dropdown.connect_selected_notify(move |dd| {
-        if *upd_dd.borrow() {
-            return;
-        }
-        let idx = usize::try_from(dd.selected()).unwrap_or(0);
-        if let Some(id) = ids_dd.borrow().get(idx).cloned() {
-            *home_dd.borrow_mut() = Some(id);
-            (cb_dd.borrow())();
-        }
-    });
+    let cb_refresh = Rc::clone(&refresh_cb);
+    refresh_btn.connect_clicked(move |_| (cb_refresh.borrow())());
 
-    let cb_ref = Rc::clone(&refresh_cb);
-    refresh_btn.connect_clicked(move |_| (cb_ref.borrow())());
+    wire_home_dropdown(
+        home_dropdown.clone(),
+        Rc::clone(&home_ids_slot),
+        Rc::clone(&selected_home),
+        Rc::clone(&updating_homes),
+        Rc::clone(&room_filter),
+        Rc::clone(&refresh_cb),
+    );
 
-    let client_t = client.clone();
-    let home_t = Rc::clone(&selected_home);
-    let contrast_t = contrast_btn.clone();
-    theme_btn.connect_toggled(move |btn| {
-        let mode = if btn.is_active() {
-            adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
-            "dark"
-        } else {
-            adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceLight);
-            "light"
-        };
-        let _ = client_t.call(
-            "prefs.save",
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(json!({
-                "theme": mode,
-                "high_contrast": contrast_t.is_active(),
-                "last_home_id": *home_t.borrow(),
-            })),
-        );
-    });
-
-    let win_c = window.clone();
-    let client_c = client;
-    let home_c = selected_home;
-    let theme_c = theme_btn;
-    contrast_btn.connect_toggled(move |btn| {
-        if btn.is_active() {
-            win_c.add_css_class("high-contrast-root");
-        } else {
-            win_c.remove_css_class("high-contrast-root");
-        }
-        let _ = client_c.call(
-            "prefs.save",
-            None,
-            None,
-            None,
-            None,
-            None,
-            Some(json!({
-                "theme": if theme_c.is_active() { "dark" } else { "light" },
-                "high_contrast": btn.is_active(),
-                "last_home_id": *home_c.borrow(),
-            })),
-        );
-    });
-
-    let content_for_close = content_stack;
+    let content_for_close = content_box.clone();
     window.connect_close_request(move |win| {
         while let Some(child) = content_for_close.first_child() {
             content_for_close.remove(&child);
@@ -314,7 +233,6 @@ fn build_main_window(app: &adw::Application, client: DesktopIpcClient) {
         glib::Propagation::Proceed
     });
 
-    // Load live daemon state on open (zero demo fixtures).
     (refresh_cb.borrow())();
     window.present();
 }

@@ -1,60 +1,96 @@
-//! Scenes & Automation live GTK4 page (preview, dry run, pause, global stop, history).
+//! Scenes & Automation tab: master enable, quick creator, and expandable saved rows.
 
+use crate::gui_automation_row::build_saved_row;
 use crate::gui_helpers::{
-    UiCtx, action_btn, b, empty_row, field_entry, page_container, s, section_group,
-    show_message_dialog,
+    UiCtx, action_btn, b, empty_row, field_entry, page_container, plain_expander, plain_row, s,
+    section_group, show_message_dialog, spawn_ipc,
 };
 use adw::prelude::*;
 use gtk4 as gtk;
 use libadwaita as adw;
-use serde_json::json;
+use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::rc::Rc;
 
 pub fn build_automation_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
     let (scroller, vbox) = page_container();
+    vbox.append(&build_master_group(ctx));
+    vbox.append(&build_creator_expander(ctx));
+    vbox.append(&build_saved_group(ctx));
+    scroller
+}
 
-    let ctrl_group = section_group(
+fn build_master_group(ctx: &UiCtx) -> adw::PreferencesGroup {
+    let group = section_group(
         "Automation Engine",
-        Some("Emergency stop halts all scene and rule execution immediately."),
+        Some("Pause everything at once or keep scenes and rules active."),
     );
     let stop_active = b(&ctx.snapshot, "global_automation_stop");
-    let stop_row = adw::ActionRow::builder()
-        .use_markup(false)
-        .title("Global Automation Stop")
-        .subtitle(if stop_active {
-            "STOPPED — all executions blocked"
+    let row = plain_row(
+        "Automations Enabled",
+        Some(if stop_active {
+            "Stopped — all scene and rule execution is blocked"
         } else {
-            "Active"
-        })
-        .build();
-    let stop_switch = gtk::Switch::new();
-    stop_switch.set_active(stop_active);
-    stop_switch.set_valign(gtk::Align::Center);
-    let ctx_st = ctx.clone();
-    stop_switch.connect_state_set(move |sw, stopped| {
-        match ctx_st.client.call(
-            "automation.global_stop",
-            Some(&ctx_st.home_id),
-            None,
-            None,
-            None,
-            None,
-            Some(json!({ "stopped": stopped })),
-        ) {
-            Ok(_) => ctx_st.reload(),
-            Err(err) => show_message_dialog(sw, "Stop toggle failed", &err),
-        }
-        gtk::glib::Propagation::Proceed
-    });
-    stop_row.add_suffix(&stop_switch);
-    ctrl_group.add(&stop_row);
-    vbox.append(&ctrl_group);
+            "Active — enabled scenes and rules may run"
+        }),
+    );
+    let switch = gtk::Switch::new();
+    switch.set_active(!stop_active);
+    switch.set_valign(gtk::Align::Center);
+    row.add_suffix(&switch);
+    row.set_activatable_widget(Some(&switch));
+    group.add(&row);
 
-    // Create scene/rule form.
-    let create_group = section_group("New Scene or Rule", None);
+    let ctx_s = ctx.clone();
+    switch.connect_state_set(move |sw, enabled| {
+        sw.set_sensitive(false);
+        let sw_done = sw.clone();
+        let ctx_done = ctx_s.clone();
+        spawn_ipc(
+            ctx_s.client.clone(),
+            "automation.global_stop",
+            Some(ctx_s.home_id.clone()),
+            None,
+            None,
+            None,
+            None,
+            Some(json!({ "stopped": !enabled })),
+            move |res| {
+                match res {
+                    Ok(_) => ctx_done.notify(if enabled {
+                        "Automations enabled"
+                    } else {
+                        "All automations stopped"
+                    }),
+                    Err(err) => show_message_dialog(&sw_done, "Toggle failed", &err),
+                }
+                ctx_done.reload();
+            },
+        );
+        gtk::glib::Propagation::Stop
+    });
+    group
+}
+
+fn build_creator_expander(ctx: &UiCtx) -> adw::PreferencesGroup {
+    let group = section_group(
+        "Create Scene or Rule",
+        Some("Set targets once, then run on demand."),
+    );
+    let expander = plain_expander(
+        "New Scene or Rule",
+        Some("Tap-to-run scene or rule with a trigger"),
+    );
+
     let name_entry = field_entry("Name (e.g. Bedtime Off)");
     let kind_dd = gtk::DropDown::from_strings(&["scene", "rule"]);
+    let value_dd = gtk::DropDown::from_strings(&["on", "off"]);
+    let definition_row = plain_row("Definition", Some("Name, kind, and target state"));
+    definition_row.add_suffix(&name_entry);
+    definition_row.add_suffix(&kind_dd);
+    definition_row.add_suffix(&value_dd);
+    expander.add_row(&definition_row);
+
     let trigger_dd = gtk::DropDown::from_strings(&[
         "manual",
         "schedule",
@@ -63,45 +99,69 @@ pub fn build_automation_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
         "sunrise",
         "sunset",
     ]);
-    let val_dd = gtk::DropDown::from_strings(&["on", "off"]);
     let spec_entry = field_entry("Trigger JSON (e.g. {\"time\":\"22:30\"})");
     spec_entry.set_text("{}");
-    let row1 = adw::ActionRow::builder()
-        .use_markup(false)
-        .title("Definition")
-        .build();
-    row1.add_suffix(&name_entry);
-    row1.add_suffix(&kind_dd);
-    row1.add_suffix(&val_dd);
-    let row2 = adw::ActionRow::builder()
-        .use_markup(false)
-        .title("Trigger")
-        .build();
-    row2.add_suffix(&trigger_dd);
-    row2.add_suffix(&spec_entry);
-    create_group.add(&row1);
-    create_group.add(&row2);
+    let trigger_row = plain_row("Trigger", Some("Manual or automatic trigger definition"));
+    trigger_row.add_suffix(&trigger_dd);
+    trigger_row.add_suffix(&spec_entry);
+    expander.add_row(&trigger_row);
+
+    let switches: Vec<Value> = ctx
+        .arr("channels")
+        .into_iter()
+        .filter(|c| s(c, "kind") == "switch")
+        .collect();
+    if switches.is_empty() {
+        expander.add_row(&plain_row(
+            "No switches ready",
+            Some("Enable switches under Devices first."),
+        ));
+        group.add(&expander);
+        return group;
+    }
 
     let checks: Rc<RefCell<Vec<(String, gtk::CheckButton)>>> = Rc::new(RefCell::new(Vec::new()));
-    for ch in ctx.arr("channels") {
-        let cid = s(&ch, "id");
+    for ch in &switches {
+        let cid = s(ch, "id");
         let chk = gtk::CheckButton::new();
-        let r = adw::ActionRow::builder()
-            .use_markup(false)
-            .title(s(&ch, "name"))
-            .subtitle(s(&ch, "device_name"))
-            .build();
-        r.add_prefix(&chk);
-        create_group.add(&r);
+        let row = plain_row(&s(ch, "name"), Some(&s(ch, "device_name")));
+        row.add_prefix(&chk);
+        row.set_activatable_widget(Some(&chk));
+        expander.add_row(&row);
         checks.borrow_mut().push((cid, chk));
     }
-    let save_row = adw::ActionRow::builder()
-        .use_markup(false)
-        .title("Save Automation")
-        .build();
+
     let save_btn = action_btn("Create", true);
+    let save_row = plain_row(
+        "Save Automation",
+        Some("Appears under Saved Scenes & Rules"),
+    );
+    save_row.add_suffix(&save_btn);
+    expander.add_row(&save_row);
+
     let ctx_sv = ctx.clone();
+    let name_sv = name_entry;
+    let kind_sv = kind_dd;
+    let value_sv = value_dd;
+    let trigger_sv = trigger_dd;
+    let spec_sv = spec_entry;
+    let checks_sv = Rc::clone(&checks);
     save_btn.connect_clicked(move |btn| {
+        let name = name_sv.text().trim().to_owned();
+        if name.is_empty() {
+            show_message_dialog(btn, "Name required", "Enter a name for the scene or rule.");
+            return;
+        }
+        let channel_ids: Vec<String> = checks_sv
+            .borrow()
+            .iter()
+            .filter(|(_, c)| c.is_active())
+            .map(|(id, _)| id.clone())
+            .collect();
+        if channel_ids.is_empty() {
+            show_message_dialog(btn, "Select switches", "Choose at least one target switch.");
+            return;
+        }
         let kinds = ["scene", "rule"];
         let triggers = [
             "manual",
@@ -111,146 +171,60 @@ pub fn build_automation_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
             "sunrise",
             "sunset",
         ];
-        let kind = kinds[usize::try_from(kind_dd.selected()).unwrap_or(0)];
-        let trigger = triggers[usize::try_from(trigger_dd.selected()).unwrap_or(0)];
-        let value = val_dd.selected() == 0;
-        let ids: Vec<String> = checks
-            .borrow()
-            .iter()
-            .filter(|(_, c)| c.is_active())
-            .map(|(id, _)| id.clone())
-            .collect();
-        match ctx_sv.client.call(
+        let kind = kinds[usize::try_from(kind_sv.selected()).unwrap_or(0)];
+        let trigger_kind = triggers[usize::try_from(trigger_sv.selected()).unwrap_or(0)];
+        let value = value_sv.selected() == 0;
+        let trigger_spec = spec_sv.text().to_string();
+        btn.set_sensitive(false);
+        let btn_done = btn.clone();
+        let ctx_done = ctx_sv.clone();
+        spawn_ipc(
+            ctx_sv.client.clone(),
             "automation.save",
-            Some(&ctx_sv.home_id),
+            Some(ctx_sv.home_id.clone()),
             None,
             None,
             None,
             None,
             Some(json!({
-                "name": name_entry.text().as_str(),
+                "name": name,
                 "kind": kind,
-                "trigger_kind": trigger,
-                "trigger_spec": spec_entry.text().as_str(),
+                "trigger_kind": trigger_kind,
+                "trigger_spec": trigger_spec,
                 "value": value,
-                "channel_ids": ids,
+                "channel_ids": channel_ids,
             })),
-        ) {
-            Ok(_) => ctx_sv.reload(),
-            Err(err) => show_message_dialog(btn, "Save failed", &err),
-        }
+            move |res| {
+                btn_done.set_sensitive(true);
+                match res {
+                    Ok(_) => {
+                        ctx_done.notify("Automation created");
+                        ctx_done.reload();
+                    }
+                    Err(err) => show_message_dialog(&btn_done, "Save failed", &err),
+                }
+            },
+        );
     });
-    save_row.add_suffix(&save_btn);
-    create_group.add(&save_row);
-    vbox.append(&create_group);
+    group.add(&expander);
+    group
+}
 
-    let list_group = section_group("Saved Scenes & Rules", None);
+fn build_saved_group(ctx: &UiCtx) -> adw::PreferencesGroup {
+    let group = section_group(
+        "Saved Scenes & Rules",
+        Some("Tap a row to preview, dry-run, or view history."),
+    );
     let autos = ctx.arr("automations");
     if autos.is_empty() {
-        list_group.add(&empty_row(
+        group.add(&empty_row(
             "No scenes or rules",
-            "Create one above after adding channels.",
+            "Create one above after adding switches.",
         ));
-    } else {
-        for auto in &autos {
-            let aid = s(auto, "id");
-            let paused = b(auto, "paused");
-            let enabled = b(auto, "enabled");
-            let row = adw::ActionRow::builder()
-                .use_markup(false)
-                .title(s(auto, "name"))
-                .subtitle(format!(
-                    "{} · enabled={enabled} · paused={paused}",
-                    s(auto, "kind")
-                ))
-                .build();
-            let prev_btn = action_btn("Preview", false);
-            let dry_btn = action_btn("Dry Run", false);
-            let pause_btn = action_btn(if paused { "Resume" } else { "Pause" }, false);
-            let hist_btn = action_btn("History", false);
-
-            let (c1, a1) = (ctx.clone(), aid.clone());
-            prev_btn.connect_clicked(move |btn| {
-                match c1.client.call(
-                    "automation.preview",
-                    Some(&c1.home_id),
-                    None,
-                    None,
-                    None,
-                    None,
-                    Some(json!({ "automation_id": a1 })),
-                ) {
-                    Ok(resp) => show_message_dialog(
-                        btn,
-                        "Scene preview",
-                        &serde_json::to_string_pretty(resp.get("data").unwrap_or(&resp))
-                            .unwrap_or_default(),
-                    ),
-                    Err(err) => show_message_dialog(btn, "Preview failed", &err),
-                }
-            });
-            let (c2, a2) = (ctx.clone(), aid.clone());
-            dry_btn.connect_clicked(move |btn| {
-                match c2.client.call(
-                    "automation.run",
-                    Some(&c2.home_id),
-                    None,
-                    None,
-                    None,
-                    None,
-                    Some(json!({ "automation_id": a2, "dry_run": true })),
-                ) {
-                    Ok(resp) => show_message_dialog(
-                        btn,
-                        "Dry-run result",
-                        &serde_json::to_string_pretty(resp.get("data").unwrap_or(&resp))
-                            .unwrap_or_default(),
-                    ),
-                    Err(err) => show_message_dialog(btn, "Dry run failed", &err),
-                }
-            });
-            let (c3, a3) = (ctx.clone(), aid.clone());
-            pause_btn.connect_clicked(move |btn| {
-                match c3.client.call(
-                    "automation.pause",
-                    Some(&c3.home_id),
-                    None,
-                    None,
-                    None,
-                    None,
-                    Some(json!({ "automation_id": a3, "paused": !paused })),
-                ) {
-                    Ok(_) => c3.reload(),
-                    Err(err) => show_message_dialog(btn, "Pause toggle failed", &err),
-                }
-            });
-            let (c4, a4) = (ctx.clone(), aid);
-            hist_btn.connect_clicked(move |btn| {
-                match c4.client.call(
-                    "automation.runs",
-                    Some(&c4.home_id),
-                    None,
-                    None,
-                    None,
-                    None,
-                    Some(json!({ "automation_id": a4 })),
-                ) {
-                    Ok(resp) => show_message_dialog(
-                        btn,
-                        "Execution history",
-                        &serde_json::to_string_pretty(resp.get("data").unwrap_or(&resp))
-                            .unwrap_or_default(),
-                    ),
-                    Err(err) => show_message_dialog(btn, "History failed", &err),
-                }
-            });
-            row.add_suffix(&prev_btn);
-            row.add_suffix(&dry_btn);
-            row.add_suffix(&pause_btn);
-            row.add_suffix(&hist_btn);
-            list_group.add(&row);
-        }
+        return group;
     }
-    vbox.append(&list_group);
-    scroller
+    for auto in &autos {
+        group.add(&build_saved_row(ctx, auto));
+    }
+    group
 }

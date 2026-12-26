@@ -1,14 +1,17 @@
-//! Bounded Rustuya LAN discovery, read-only DP snapshot, and verified switch writes.
+//! Persistent per-device Rustuya LAN connection pool, discovery, probe, and verified writes.
 
 use rustuya::tokio::{Device, Discovery, Event, Listener, Version};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 use std::time::Duration;
+use tokio::sync::Mutex;
 use tuya_domain::PropertyValue;
 use tuya_domain::trace::mask_identifier;
 
 const DEFAULT_PORT: u16 = 6668;
-const IO_TIMEOUT: Duration = Duration::from_secs(6);
+const IO_TIMEOUT: Duration = Duration::from_secs(5);
+const CONFIRM_TIMEOUT: Duration = Duration::from_millis(2_500);
 
 /// Discovered LAN announcement with redacted identifiers.
 #[derive(Debug, Clone)]
@@ -24,6 +27,46 @@ pub struct DiscoveredUnit {
 pub struct ObservedDp {
     pub dp: u16,
     pub value: PropertyValue,
+}
+
+struct CachedConn {
+    addr: String,
+    protocol: Option<String>,
+    device: Device,
+}
+
+/// Single connection owner per enrolled device; independent devices never block each other.
+#[derive(Default)]
+pub struct LanPool {
+    slots: Mutex<HashMap<String, Arc<Mutex<Option<CachedConn>>>>>,
+}
+
+impl LanPool {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    async fn slot(&self, device_key: &str) -> Arc<Mutex<Option<CachedConn>>> {
+        let mut map = self.slots.lock().await;
+        Arc::clone(
+            map.entry(device_key.to_owned())
+                .or_insert_with(|| Arc::new(Mutex::new(None))),
+        )
+    }
+
+    /// Close and drop any cached socket for `device_key` (after key rotation, IP change, or removal).
+    pub async fn evict(&self, device_key: &str) {
+        let slot = {
+            let mut map = self.slots.lock().await;
+            map.remove(device_key)
+        };
+        if let Some(slot) = slot {
+            let existing = slot.lock().await.take();
+            if let Some(conn) = existing {
+                conn.device.close().await;
+            }
+        }
+    }
 }
 
 /// Parse an optional protocol version string into Rustuya's `Version`.
@@ -68,51 +111,94 @@ fn connect_with_hint(
         .map_err(|e| format!("LAN connect init failed: {e}"))
 }
 
-/// Connect to an enrolled device and read its current DP snapshot without writing.
-pub async fn probe_device_dps(
+async fn ensure_connected<'a>(
+    guard: &'a mut Option<CachedConn>,
     vendor_id: &str,
     addr_str: &str,
     protocol: Option<&str>,
     local_key: &[u8],
-) -> Result<Vec<ObservedDp>, String> {
-    let dev = connect_with_hint(vendor_id, addr_str, protocol, local_key.to_vec())?;
-    // Subscribe before querying so initial pushes cannot race.
-    let mut listener = dev.listener();
-    let res = async {
-        tokio::time::timeout(IO_TIMEOUT, dev.query())
-            .await
-            .map_err(|_| "LAN status query timed out".to_owned())?
-            .map_err(|e| format!("LAN status query failed: {e}"))?;
-        let dps = read_dps_from_listener(&mut listener, Duration::from_secs(4)).await;
-        if dps.is_empty() {
-            return Err("device connected but returned no DP snapshot".to_owned());
+) -> Result<&'a Device, String> {
+    let proto_owned = protocol.map(str::to_owned);
+    let matches = guard
+        .as_ref()
+        .is_some_and(|c| c.addr == addr_str && c.protocol == proto_owned);
+    if !matches {
+        if let Some(old) = guard.take() {
+            old.device.close().await;
         }
-        Ok(dps)
+        let device = connect_with_hint(vendor_id, addr_str, protocol, local_key.to_vec())?;
+        *guard = Some(CachedConn {
+            addr: addr_str.to_owned(),
+            protocol: proto_owned,
+            device,
+        });
     }
-    .await;
-    dev.close().await;
-    res
+    match guard.as_ref() {
+        Some(conn) => Ok(&conn.device),
+        None => Err("LAN connection slot unexpectedly empty".to_owned()),
+    }
 }
 
-/// Send one verified boolean write and wait for a fresh matching DP report.
+/// Connection parameters for one enrolled device.
+pub struct LanEndpoint<'a> {
+    pub device_key: &'a str,
+    pub vendor_id: &'a str,
+    pub addr: &'a str,
+    pub protocol: Option<&'a str>,
+    pub local_key: &'a [u8],
+}
+
+/// Read the device's current DP snapshot, reusing the cached socket and retrying once on stale drop.
+pub async fn probe_device_dps(
+    pool: &LanPool,
+    ep: LanEndpoint<'_>,
+) -> Result<Vec<ObservedDp>, String> {
+    let slot = pool.slot(ep.device_key).await;
+    let mut guard = slot.lock().await;
+    for attempt in 0..2 {
+        let dev =
+            ensure_connected(&mut guard, ep.vendor_id, ep.addr, ep.protocol, ep.local_key).await?;
+        let mut listener = dev.listener();
+        let query_res = tokio::time::timeout(IO_TIMEOUT, dev.query()).await;
+        if matches!(query_res, Ok(Ok(()))) {
+            let dps = read_dps_from_listener(&mut listener, Duration::from_secs(3)).await;
+            if !dps.is_empty() {
+                return Ok(dps);
+            }
+        }
+        if let Some(stale) = guard.take() {
+            stale.device.close().await;
+        }
+        if attempt == 1 {
+            return Err("device did not return a DP snapshot (check IP, key, or Wi-Fi)".to_owned());
+        }
+    }
+    Err("device did not return a DP snapshot".to_owned())
+}
+
+/// Send one verified boolean write on the persistent device socket and wait for confirmation.
+///
+/// Evicts a broken socket on transport error without replaying the uncertain write.
 pub async fn write_and_confirm_bool(
-    vendor_id: &str,
-    addr_str: &str,
-    protocol: Option<&str>,
-    local_key: &[u8],
+    pool: &LanPool,
+    ep: LanEndpoint<'_>,
     dp: u16,
     desired: bool,
 ) -> Result<bool, String> {
-    let dev = connect_with_hint(vendor_id, addr_str, protocol, local_key.to_vec())?;
+    let slot = pool.slot(ep.device_key).await;
+    let mut guard = slot.lock().await;
+    let dev =
+        ensure_connected(&mut guard, ep.vendor_id, ep.addr, ep.protocol, ep.local_key).await?;
     let mut listener = dev.listener();
     let send_res = tokio::time::timeout(IO_TIMEOUT, dev.set_value(dp.to_string(), desired)).await;
-    if let Err(_) | Ok(Err(_)) = send_res {
-        dev.close().await;
+    if !matches!(send_res, Ok(Ok(()))) {
+        if let Some(broken) = guard.take() {
+            broken.device.close().await;
+        }
         return Err("LAN write attempt failed or timed out; state is unknown".to_owned());
     }
 
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
-    let mut confirmed = false;
+    let deadline = tokio::time::Instant::now() + CONFIRM_TIMEOUT;
     while tokio::time::Instant::now() < deadline {
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
         match tokio::time::timeout(remaining, listener.recv()).await {
@@ -121,16 +207,20 @@ pub async fn write_and_confirm_bool(
                     .iter()
                     .any(|item| item.dp == dp && item.value == PropertyValue::Bool(desired))
                 {
-                    confirmed = true;
-                    break;
+                    return Ok(true);
                 }
             }
             Ok(Some(_)) => continue,
-            Ok(None) | Err(_) => break,
+            Ok(None) => {
+                if let Some(broken) = guard.take() {
+                    broken.device.close().await;
+                }
+                return Ok(false);
+            }
+            Err(_) => return Ok(false),
         }
     }
-    dev.close().await;
-    Ok(confirmed)
+    Ok(false)
 }
 
 async fn read_dps_from_listener(listener: &mut Listener, window: Duration) -> Vec<ObservedDp> {

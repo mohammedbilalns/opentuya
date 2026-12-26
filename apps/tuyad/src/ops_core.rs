@@ -17,6 +17,7 @@ use tuya_storage::{
 };
 
 pub struct WriteTarget {
+    pub device_id: String,
     pub vendor_id: String,
     pub addr: String,
     pub protocol: Option<String>,
@@ -709,20 +710,20 @@ pub fn prepare_channel_write(
     expected_rev: Option<u64>,
 ) -> Result<WriteTarget, (ErrorCode, String)> {
     let row = core.conn.query_row(
-        "SELECT c.kind, c.lan_verified, c.lan_dp, d.vendor_id, d.host_hint, d.protocol, d.key_ref, o.revision
+        "SELECT c.device_id, c.kind, c.lan_verified, c.lan_dp, d.vendor_id, d.host_hint, d.protocol, d.key_ref, o.revision
          FROM channels AS c
          JOIN devices AS d ON d.home_id = c.home_id AND d.id = c.device_id
          LEFT JOIN observations AS o ON o.home_id = c.home_id AND o.channel_id = c.id
          WHERE c.home_id = ?1 AND c.id = ?2;",
         params![home_id, ch_id],
         |r| Ok((
-            r.get::<_, String>(0)?, r.get::<_, i64>(1)? == 1, r.get::<_, Option<i64>>(2)?,
-            r.get::<_, String>(3)?, r.get::<_, Option<String>>(4)?, r.get::<_, Option<String>>(5)?,
-            r.get::<_, Option<String>>(6)?, r.get::<_, Option<i64>>(7)?,
+            r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)? == 1, r.get::<_, Option<i64>>(3)?,
+            r.get::<_, String>(4)?, r.get::<_, Option<String>>(5)?, r.get::<_, Option<String>>(6)?,
+            r.get::<_, Option<String>>(7)?, r.get::<_, Option<i64>>(8)?,
         )),
     ).optional().map_err(|e| (ErrorCode::InternalError, e.to_string()))?
      .ok_or_else(|| (ErrorCode::NotFound, "channel not found".to_owned()))?;
-    let (kind, verified, dp_opt, vendor_id, host_opt, protocol, key_opt, rev_opt) = row;
+    let (device_id, kind, verified, dp_opt, vendor_id, host_opt, protocol, key_opt, rev_opt) = row;
     if kind != "switch" || !verified {
         return Err((
             ErrorCode::Unsupported,
@@ -750,6 +751,7 @@ pub fn prepare_channel_write(
         )
     })?;
     Ok(WriteTarget {
+        device_id,
         vendor_id,
         addr,
         protocol,

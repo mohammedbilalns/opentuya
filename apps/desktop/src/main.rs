@@ -7,13 +7,43 @@ mod gui_admin;
 #[cfg(feature = "gtk")]
 mod gui_automation;
 #[cfg(feature = "gtk")]
-mod gui_controls;
+mod gui_automation_row;
+#[cfg(feature = "gtk")]
+mod gui_backup;
+#[cfg(feature = "gtk")]
+mod gui_device_actions;
+#[cfg(feature = "gtk")]
+mod gui_device_row;
 #[cfg(feature = "gtk")]
 mod gui_devices;
 #[cfg(feature = "gtk")]
+mod gui_diagnostics;
+#[cfg(feature = "gtk")]
+mod gui_format;
+#[cfg(feature = "gtk")]
+mod gui_groups;
+#[cfg(feature = "gtk")]
 mod gui_helpers;
 #[cfg(feature = "gtk")]
+mod gui_home;
+#[cfg(feature = "gtk")]
+mod gui_import;
+#[cfg(feature = "gtk")]
+mod gui_members;
+#[cfg(feature = "gtk")]
+mod gui_rooms;
+#[cfg(feature = "gtk")]
+mod gui_settings;
+#[cfg(feature = "gtk")]
+mod gui_setup;
+#[cfg(feature = "gtk")]
 mod gui_sharing;
+#[cfg(feature = "gtk")]
+mod gui_shell;
+#[cfg(feature = "gtk")]
+mod gui_switch_tile;
+#[cfg(feature = "gtk")]
+mod gui_theme;
 
 use std::env;
 use std::io::{self, Write};
@@ -63,7 +93,7 @@ fn main() -> ExitCode {
 
     #[cfg(feature = "gtk")]
     {
-        if gui::run_gtk(client) == 0 {
+        if gui_shell::run_gtk(client) == 0 {
             ExitCode::SUCCESS
         } else {
             ExitCode::from(1)

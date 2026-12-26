@@ -1,108 +1,165 @@
-//! Homes, Members, Single-use Invitations, Join Home, and Ownership Transfer GTK4 page.
+//! Homes, members, single-use invitations, and join-home settings section.
 
 use crate::gui_helpers::{
-    UiCtx, action_btn, destructive_btn, empty_row, field_entry, page_container, s, section_group,
-    show_message_dialog,
+    UiCtx, action_btn, empty_row, field_entry, plain_expander, plain_row, section_group,
+    show_message_dialog, spawn_ipc,
 };
+use crate::gui_members::{build_invite_expander, build_members_expander};
 use adw::prelude::*;
-use gtk4 as gtk;
 use libadwaita as adw;
-use serde_json::json;
-use std::cell::RefCell;
-use std::rc::Rc;
+use serde_json::{Value, json};
 
-pub fn build_sharing_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
-    let (scroller, vbox) = page_container();
-
-    // Homes CRUD.
-    let home_group = section_group(
-        "Homes",
-        Some("Create or rename local authorization boundaries."),
+pub fn build_sharing_group(ctx: &UiCtx) -> adw::PreferencesGroup {
+    let group = section_group(
+        "Home & Sharing",
+        Some("Manage local homes, household members, and guest invitations."),
     );
-    let new_home_name = field_entry("New home name");
+    group.add(&build_homes_expander(ctx));
+    if !ctx.has_feature("sharing") {
+        group.add(&empty_row(
+            "Household sharing disabled",
+            "Rebuild tuyad with --features sharing (or run ./scripts/install.sh) to enable invitations, joining, revocation, and ownership transfer.",
+        ));
+        return group;
+    }
+    group.add(&build_join_expander(ctx));
+    group.add(&build_invite_expander(ctx));
+    group.add(&build_members_expander(ctx));
+    group
+}
+
+fn build_homes_expander(ctx: &UiCtx) -> adw::ExpanderRow {
+    let expander = plain_expander(
+        "Homes",
+        Some("Rename the current home or create another local home"),
+    );
+
+    let rename_entry = field_entry("New name for current home");
+    let rename_btn = action_btn("Rename", false);
+    let rename_row = plain_row("Rename Current Home", Some(&ctx.home_id));
+    rename_row.add_suffix(&rename_entry);
+    rename_row.add_suffix(&rename_btn);
+    expander.add_row(&rename_row);
+
+    let ctx_r = ctx.clone();
+    let entry_r = rename_entry.clone();
+    rename_btn.connect_clicked(move |btn| {
+        let name = entry_r.text().trim().to_owned();
+        if name.is_empty() {
+            show_message_dialog(btn, "Home name required", "Enter a new home name.");
+            return;
+        }
+        btn.set_sensitive(false);
+        let btn_done = btn.clone();
+        let ctx_done = ctx_r.clone();
+        spawn_ipc(
+            ctx_r.client.clone(),
+            "home.rename",
+            Some(ctx_r.home_id.clone()),
+            None,
+            None,
+            None,
+            None,
+            Some(json!({ "name": name })),
+            move |res| {
+                btn_done.set_sensitive(true);
+                match res {
+                    Ok(_) => {
+                        ctx_done.notify("Home renamed");
+                        ctx_done.reload();
+                    }
+                    Err(err) => show_message_dialog(&btn_done, "Rename home failed", &err),
+                }
+            },
+        );
+    });
+
+    let name_entry = field_entry("New home name");
     let tz_entry = field_entry("IANA timezone (e.g. Asia/Kolkata)");
     tz_entry.set_text("UTC");
-    let create_home_btn = action_btn("Create Home", true);
-    let create_row = adw::ActionRow::builder()
-        .use_markup(false)
-        .title("Add Home")
-        .build();
-    create_row.add_suffix(&new_home_name);
+    let create_btn = action_btn("Create Home", true);
+    let create_row = plain_row("Add Home", Some("Create a separate local home"));
+    create_row.add_suffix(&name_entry);
     create_row.add_suffix(&tz_entry);
-    create_row.add_suffix(&create_home_btn);
-    let ctx_ch = ctx.clone();
-    create_home_btn.connect_clicked(move |btn| {
-        match ctx_ch.client.call(
+    create_row.add_suffix(&create_btn);
+    expander.add_row(&create_row);
+
+    let ctx_c = ctx.clone();
+    let name_c = name_entry.clone();
+    let tz_c = tz_entry.clone();
+    create_btn.connect_clicked(move |btn| {
+        let name = name_c.text().trim().to_owned();
+        if name.is_empty() {
+            show_message_dialog(btn, "Home name required", "Enter a name for the new home.");
+            return;
+        }
+        let raw_timezone = tz_c.text().trim().to_owned();
+        let timezone = if raw_timezone.is_empty() {
+            "UTC".to_owned()
+        } else {
+            raw_timezone
+        };
+        btn.set_sensitive(false);
+        let btn_done = btn.clone();
+        let ctx_done = ctx_c.clone();
+        spawn_ipc(
+            ctx_c.client.clone(),
             "home.create",
             None,
             None,
             None,
             None,
             None,
-            Some(json!({ "name": new_home_name.text().as_str(), "timezone": tz_entry.text().as_str() })),
-        ) {
-            Ok(_) => ctx_ch.reload(),
-            Err(err) => show_message_dialog(btn, "Create home failed", &err),
-        }
+            Some(json!({
+                "name": name,
+                "timezone": timezone,
+            })),
+            move |res| {
+                btn_done.set_sensitive(true);
+                match res {
+                    Ok(_) => {
+                        ctx_done.notify("Home created");
+                        ctx_done.reload();
+                    }
+                    Err(err) => show_message_dialog(&btn_done, "Create home failed", &err),
+                }
+            },
+        );
     });
-    home_group.add(&create_row);
 
-    let rename_entry = field_entry("New name for selected home");
-    let rename_btn = action_btn("Rename", false);
-    let rename_row = adw::ActionRow::builder()
-        .use_markup(false)
-        .title("Rename Current Home")
-        .subtitle(&ctx.home_id)
-        .build();
-    rename_row.add_suffix(&rename_entry);
-    rename_row.add_suffix(&rename_btn);
-    let ctx_rh = ctx.clone();
-    rename_btn.connect_clicked(move |btn| {
-        match ctx_rh.client.call(
-            "home.rename",
-            Some(&ctx_rh.home_id),
-            None,
-            None,
-            None,
-            None,
-            Some(json!({ "name": rename_entry.text().as_str() })),
-        ) {
-            Ok(_) => ctx_rh.reload(),
-            Err(err) => show_message_dialog(btn, "Rename home failed", &err),
-        }
-    });
-    home_group.add(&rename_row);
-    vbox.append(&home_group);
+    expander
+}
 
-    let sharing_on = ctx.has_feature("sharing");
-    if !sharing_on {
-        let off_group = section_group("Household Sharing", None);
-        off_group.add(&empty_row(
-            "Sharing feature disabled in tuyad",
-            "Rebuild tuyad with --features sharing (or run ./scripts/install.sh) to enable invitations, joining, revocation, and ownership transfer.",
-        ));
-        vbox.append(&off_group);
-        return scroller;
-    }
-
-    // Join home with invite URL or token.
-    let join_group = section_group(
+fn build_join_expander(ctx: &UiCtx) -> adw::ExpanderRow {
+    let expander = plain_expander(
         "Join a Home",
-        Some("Paste a single-use invite URL (#invite=...) or token to redeem membership."),
+        Some("Paste a single-use invite URL (#invite=...) or token"),
     );
     let disp_entry = field_entry("Your display name");
     let tok_entry = field_entry("Invite URL or token");
     let join_btn = action_btn("Join Home", true);
-    let join_row = adw::ActionRow::builder()
-        .use_markup(false)
-        .title("Redeem Invitation")
-        .build();
+    let join_row = plain_row("Redeem Invitation", Some("Single-use membership link"));
     join_row.add_suffix(&disp_entry);
     join_row.add_suffix(&tok_entry);
     join_row.add_suffix(&join_btn);
+    expander.add_row(&join_row);
+
     let ctx_j = ctx.clone();
+    let disp_j = disp_entry.clone();
+    let tok_j = tok_entry.clone();
     join_btn.connect_clicked(move |btn| {
-        match ctx_j.client.call(
+        let token = tok_j.text().trim().to_owned();
+        if token.is_empty() {
+            show_message_dialog(btn, "Invite required", "Paste an invite URL or token.");
+            return;
+        }
+        let display_name = disp_j.text().trim().to_owned();
+        btn.set_sensitive(false);
+        let btn_done = btn.clone();
+        let tok_done = tok_j.clone();
+        let ctx_done = ctx_j.clone();
+        spawn_ipc(
+            ctx_j.client.clone(),
             "sharing.invite_redeem",
             None,
             None,
@@ -110,172 +167,26 @@ pub fn build_sharing_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
             None,
             None,
             Some(json!({
-                "display_name": disp_entry.text().as_str(),
-                "invite_url_or_token": tok_entry.text().as_str(),
+                "display_name": display_name,
+                "invite_url_or_token": token,
             })),
-        ) {
-            Ok(resp) => {
-                tok_entry.set_text("");
-                show_message_dialog(
-                    btn,
-                    "Joined home",
-                    &serde_json::to_string_pretty(resp.get("data").unwrap_or(&resp))
-                        .unwrap_or_default(),
-                );
-                ctx_j.reload();
-            }
-            Err(err) => show_message_dialog(btn, "Join home failed", &err),
-        }
-    });
-    join_group.add(&join_row);
-    vbox.append(&join_group);
-
-    // Create invitation with preview confirmation and explicit grants.
-    let inv_group = section_group(
-        "Create Invitation",
-        Some("Single-use expiring link with the secret placed strictly in the URL fragment."),
-    );
-    let role_dd = gtk::DropDown::from_strings(&["guest", "member", "admin"]);
-    let access_dd = gtk::DropDown::from_strings(&["view", "control"]);
-    let ttl_entry = field_entry("TTL hours");
-    ttl_entry.set_text("24");
-    ttl_entry.set_width_chars(6);
-    let conf_chk = gtk::CheckButton::with_label("Preview confirmed");
-    conf_chk.set_valign(gtk::Align::Center);
-    let inv_row = adw::ActionRow::builder()
-        .use_markup(false)
-        .title("Invite Settings")
-        .build();
-    inv_row.add_suffix(&role_dd);
-    inv_row.add_suffix(&access_dd);
-    inv_row.add_suffix(&ttl_entry);
-    inv_row.add_suffix(&conf_chk);
-    inv_group.add(&inv_row);
-
-    let checks: Rc<RefCell<Vec<(String, gtk::CheckButton)>>> = Rc::new(RefCell::new(Vec::new()));
-    for ch in ctx.arr("channels") {
-        let cid = s(&ch, "id");
-        let chk = gtk::CheckButton::new();
-        let r = adw::ActionRow::builder()
-            .use_markup(false)
-            .title(s(&ch, "name"))
-            .subtitle("Include in guest grant snapshot")
-            .build();
-        r.add_prefix(&chk);
-        inv_group.add(&r);
-        checks.borrow_mut().push((cid, chk));
-    }
-    let out_url = field_entry("Generated invite URL appears here once");
-    out_url.set_editable(false);
-    let issue_btn = action_btn("Generate Invite", true);
-    let gen_row = adw::ActionRow::builder()
-        .use_markup(false)
-        .title("Issue Link")
-        .build();
-    gen_row.add_suffix(&out_url);
-    gen_row.add_suffix(&issue_btn);
-    let ctx_i = ctx.clone();
-    issue_btn.connect_clicked(move |btn| {
-        let roles = ["guest", "member", "admin"];
-        let role = roles[usize::try_from(role_dd.selected()).unwrap_or(0)];
-        let access = if access_dd.selected() == 1 {
-            "control"
-        } else {
-            "view"
-        };
-        let ttl: u64 = ttl_entry.text().trim().parse().unwrap_or(24);
-        let ch_ids: Vec<String> = checks
-            .borrow()
-            .iter()
-            .filter(|(_, c)| c.is_active())
-            .map(|(id, _)| id.clone())
-            .collect();
-        match ctx_i.client.call(
-            "sharing.invite_create",
-            Some(&ctx_i.home_id),
-            None,
-            None,
-            None,
-            None,
-            Some(json!({
-                "role": role,
-                "access": access,
-                "ttl_hours": ttl,
-                "channel_ids": ch_ids,
-                "preview_confirmed": conf_chk.is_active(),
-            })),
-        ) {
-            Ok(resp) => {
-                let url = resp
-                    .get("data")
-                    .and_then(|d| d.get("fragment_url"))
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("");
-                out_url.set_text(url);
-                ctx_i.notify("Single-use invitation created (copy before closing)");
-            }
-            Err(err) => show_message_dialog(btn, "Invitation failed", &err),
-        }
-    });
-    inv_group.add(&gen_row);
-    vbox.append(&inv_group);
-
-    // Members list + revoke + ownership transfer.
-    let mem_group = section_group(
-        "Household Members",
-        Some("Separate from Smart Life native members."),
-    );
-    let members = ctx.arr("members");
-    if members.is_empty() {
-        mem_group.add(&empty_row(
-            "Only the local owner",
-            "Invite a member or guest above.",
-        ));
-    } else {
-        for m in &members {
-            let uid = s(m, "user_id");
-            let row = adw::ActionRow::builder()
-                .use_markup(false)
-                .title(s(m, "name"))
-                .subtitle(format!("role={} · id={uid}", s(m, "role")))
-                .build();
-            let tr_btn = action_btn("Make Owner", false);
-            let rev_btn = destructive_btn("Revoke");
-            let (c1, u1) = (ctx.clone(), uid.clone());
-            tr_btn.connect_clicked(move |btn| {
-                match c1.client.call(
-                    "sharing.transfer_ownership",
-                    Some(&c1.home_id),
-                    None,
-                    None,
-                    None,
-                    None,
-                    Some(json!({ "new_owner_id": u1 })),
-                ) {
-                    Ok(_) => c1.reload(),
-                    Err(err) => show_message_dialog(btn, "Transfer failed", &err),
+            move |res| {
+                btn_done.set_sensitive(true);
+                match res {
+                    Ok(resp) => {
+                        tok_done.set_text("");
+                        let data = resp.get("data").cloned().unwrap_or(Value::Null);
+                        show_message_dialog(
+                            &btn_done,
+                            "Joined home",
+                            &serde_json::to_string_pretty(&data).unwrap_or_default(),
+                        );
+                        ctx_done.reload();
+                    }
+                    Err(err) => show_message_dialog(&btn_done, "Join home failed", &err),
                 }
-            });
-            let (c2, u2) = (ctx.clone(), uid);
-            rev_btn.connect_clicked(move |btn| {
-                match c2.client.call(
-                    "sharing.member_revoke",
-                    Some(&c2.home_id),
-                    None,
-                    None,
-                    None,
-                    None,
-                    Some(json!({ "user_id": u2 })),
-                ) {
-                    Ok(_) => c2.reload(),
-                    Err(err) => show_message_dialog(btn, "Revoke failed", &err),
-                }
-            });
-            row.add_suffix(&tr_btn);
-            row.add_suffix(&rev_btn);
-            mem_group.add(&row);
-        }
-    }
-    vbox.append(&mem_group);
-    scroller
+            },
+        );
+    });
+    expander
 }

@@ -43,6 +43,7 @@ pub struct CloudAccountEntry {
 pub struct RealDaemon {
     pub core: Mutex<DaemonCore>,
     pub secret_store: Arc<OsSecretStore>,
+    pub lan_pool: lan::LanPool,
 }
 
 impl RealDaemon {
@@ -83,6 +84,7 @@ impl RealDaemon {
         Ok(Self {
             core: Mutex::new(core),
             secret_store,
+            lan_pool: lan::LanPool::new(),
         })
     }
 
@@ -92,6 +94,32 @@ impl RealDaemon {
             "device.probe" => self.op_probe(req).await,
             "channel.set" => self.op_channel_set(req).await,
             "group.set" => self.op_group_set(req).await,
+            "device.key_rotate" | "device.update_host" | "device.remove_confirm" => {
+                let res = {
+                    let Ok(mut core) = self.core.lock() else {
+                        return error_frame(
+                            Some(&req.id),
+                            ErrorCode::InternalError,
+                            "daemon state lock poisoned",
+                        );
+                    };
+                    match req.op.as_str() {
+                        "device.key_rotate" => ops_core::device_key_rotate(&mut core, req),
+                        "device.update_host" => ops_core::device_update_host(&mut core, req),
+                        _ => ops_core::device_remove_confirm(&mut core, req),
+                    }
+                };
+                if let Some(dev_id) = req
+                    .payload
+                    .as_ref()
+                    .and_then(|p| p.get("device_id"))
+                    .and_then(Value::as_str)
+                {
+                    let key = format!("{}:{dev_id}", req.home.as_deref().unwrap_or(""));
+                    self.lan_pool.evict(&key).await;
+                }
+                res
+            }
             _ => {
                 let Ok(mut core) = self.core.lock() else {
                     return error_frame(
@@ -227,7 +255,19 @@ impl RealDaemon {
                 );
             }
         };
-        match lan::probe_device_dps(&vendor_id, &addr, proto.as_deref(), &local_key).await {
+        let device_key = format!("{home_id}:{dev_id}");
+        match lan::probe_device_dps(
+            &self.lan_pool,
+            lan::LanEndpoint {
+                device_key: &device_key,
+                vendor_id: &vendor_id,
+                addr: &addr,
+                protocol: proto.as_deref(),
+                local_key: &local_key,
+            },
+        )
+        .await
+        {
             Ok(dps) => {
                 let Ok(mut core) = self.core.lock() else {
                     return error_frame(Some(&req.id), ErrorCode::InternalError, "lock poisoned");
@@ -286,11 +326,16 @@ impl RealDaemon {
                 );
             }
         };
+        let device_key = format!("{home_id}:{}", target.device_id);
         let confirmed = lan::write_and_confirm_bool(
-            &target.vendor_id,
-            &target.addr,
-            target.protocol.as_deref(),
-            &key,
+            &self.lan_pool,
+            lan::LanEndpoint {
+                device_key: &device_key,
+                vendor_id: &target.vendor_id,
+                addr: &target.addr,
+                protocol: target.protocol.as_deref(),
+                local_key: &key,
+            },
             target.lan_dp,
             desired,
         )
