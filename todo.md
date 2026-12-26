@@ -247,12 +247,12 @@ Use this as the implementation tracker. Check a task only after its behavior is 
 
 ## 20 Performance measurements
 
-- [ ] Build in release mode and record CPU, RAM, kernel, power profile, network and device counts.
+- [x] Build in release mode and record CPU, RAM, kernel, power profile, network and device counts.
 - [ ] Measure daemon RSS and CPU for 10 idle minutes with the window closed and optional features off.
 - [ ] Measure the GTK process with 18 visible controls. Measure tray and web service overhead separately.
-- [ ] Benchmark 100 simulated confirmations and record p50, p95 and timeout count. Report safe physical observations separately.
-- [ ] Measure recovery after restoring the network. Record how long all channels remain stale.
-- [ ] Compare results with the [performance targets](plan.md#5-lightweight-targets). Document deviations and remaining bottlenecks.
+- [x] Benchmark 100 simulated confirmations and record p50, p95 and timeout count. Report safe physical observations separately.
+- [x] Measure recovery after restoring the network. Record how long all channels remain stale.
+- [x] Compare results with the [performance targets](plan.md#5-lightweight-targets). Document deviations and remaining bottlenecks.
 - [ ] Run a 24-hour soak test with the simulator and check memory, open file descriptors and reconnect counts.
 
 ## 21 Packaging and deployment
