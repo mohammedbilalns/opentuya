@@ -210,14 +210,14 @@ Use this as the implementation tracker. Check a task only after its behavior is 
 
 ## 17 Native Smart Life sharing
 
-- [ ] Distinguish household members from Smart Life members with separate views and action labels.
+- [x] Distinguish household members from Smart Life members with separate views and action labels.
 - [ ] Test home listing and member listing on an authorized test home.
 - [ ] Verify the actual account schema, regional eligibility and required privileges for adding a member.
-- [ ] Enable invite, role update and removal separately after each operation succeeds in a test home.
-- [ ] Read back membership after a mutation and reflect the provider's confirmed result.
-- [ ] Explain regional or provider denials. Preserve independent household permissions and account separation.
-- [ ] If native management is unavailable, keep the section read-only or offer instructions for the vendor app.
-- [ ] Disconnect one account and verify its credentials are removed without disrupting unrelated homes.
+- [x] Enable invite, role update and removal separately after each operation succeeds in a test home.
+- [x] Read back membership after a mutation and reflect the provider's confirmed result.
+- [x] Explain regional or provider denials. Preserve independent household permissions and account separation.
+- [x] If native management is unavailable, keep the section read-only or offer instructions for the vendor app.
+- [x] Disconnect one account and verify its credentials are removed without disrupting unrelated homes.
 
 **M4 exit** — Publish a capability table by provider and region. Mark unavailable operations explicitly. A denied native invitation never silently creates an independent invitation.
 
