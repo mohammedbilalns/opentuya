@@ -1,0 +1,279 @@
+# Implementation checklist for the Rust smart home controller
+
+[Plan](plan.md) · [Architecture](archtecture.md) · [Database](db.md)
+
+Use this as the implementation tracker. Check a task only after its behavior is demonstrated in the application or its test suite. Save fixture names, test output or a short hardware observation with each milestone. Sanitize all evidence.
+
+| Milestone | Sections | When to proceed |
+|---|---|---|
+| M0 · Feasibility | 01–03 | Start with a single test light |
+| M1 · Local control | 04–09 | Require verified DP mappings for live writes |
+| M2 · Desktop | 10–11 | Build against the stable IPC contract |
+| M3 · Home sharing | 12–15 | Keep network access disabled until authentication works |
+| M4 · Optional cloud | 16–17 | Investigate permissions in section 01 first |
+| M5 · Automation and release | 18–22 | Exercise recovery and packaging before rollout |
+
+## 01 Hardware and access
+
+- [ ] Label the three modules A, B and C. Record the expected channel counts 8, 8 and 2.
+- [ ] Choose one noncritical light on A. Record its initial state and a reliable way to restore it manually.
+- [ ] Confirm that Smart Life and the physical switch both operate it before testing.
+- [ ] Obtain an authorized device export or owner-provided local key. Keep its contents out of source control and logs.
+- [ ] Record product ID, firmware, LAN protocol and network segment for each module in private notes.
+- [ ] Verify whether an independently registered Tuya client can list homes, read state, control a device and manage members. Record each result separately as supported, denied or untested.
+- [ ] Identify the fallback import workflow if QR enrollment is unavailable.
+- [ ] Record whether an always-on Linux host is available for M3 and whether its credential store unlocks after restart.
+
+## 02 Rust workspace and development fixtures
+
+- [ ] Initialize a Cargo workspace with `tuyad`, `tuyactl` and a small shared domain crate.
+- [ ] Pin the Rust toolchain, commit the application lockfile and define supported Linux targets.
+- [ ] Add optional desktop, sharing and cloud features. Verify that the core builds with them disabled.
+- [ ] Set up formatting, Clippy, unit tests and a release build in CI.
+- [ ] Ignore private exports, SQLite sidecars, local configuration and unredacted traces.
+- [ ] Define typed home, device, channel, user and request IDs. Keep display names editable.
+- [ ] Create synthetic fixtures for eight-channel, two-channel, unknown and offline devices.
+- [ ] Implement a fake adapter with controllable time, delayed reports, disconnects and duplicate events.
+- [ ] Add a test that fails if example identifiers or trace output contain configured test secrets.
+
+## 03 Prove the Aziot mappings
+
+- [ ] Build a minimal Rustuya probe using the Tokio driver with a read-only default mode.
+- [ ] Discover the device on the local network. Support an explicit address for networks where broadcasts do not arrive.
+- [ ] Subscribe to events before requesting the first snapshot. Record a sanitized list of DP IDs and types.
+- [ ] Change each physical switch individually and confirm the corresponding report in both directions.
+- [ ] On a matching eight-node model, compare the results with DPs 1–6, 141 and 171. Verify that timer values never become switch controls.
+- [ ] Check whether DP 13 is present. Keep the master control disabled during individual tests.
+- [ ] Verify B independently and map C from its observed properties. Record differences between units.
+- [ ] Send a single explicit state change to the test light. Verify a fresh report and restore the original state.
+- [ ] Repeat with the phone app open, then with WAN disconnected while Wi-Fi remains available.
+- [ ] Document any connection contention or unsupported channels. Create sanitized regression fixtures.
+
+**M0 exit** — One verified light responds locally and a manual change is observed. Record unresolved mappings as unsupported. Continue UI development with fixtures if hardware access is delayed.
+
+## 04 Local storage and migrations
+
+- [ ] Create private XDG storage directories and verify directory and database permissions.
+- [ ] Convert the [baseline SQL](db.md#2-executable-baseline) into migration 001. Check SQLite STRICT and JSON support at startup.
+- [ ] Enable foreign keys on each connection. Verify WAL and a bounded busy timeout on disk.
+- [ ] Route database work through one blocking worker with a bounded request queue.
+- [ ] Create the local owner and default home exactly once across repeated startups.
+- [ ] Test duplicate vendor IDs, duplicate DPs, invalid JSON, invalid roles and cross-home room assignments.
+- [ ] Write a parameterized query for authorized channels and port the owner, member, guest, expiry and revocation cases into integration tests.
+- [ ] Test rollback on an interrupted migration. Refuse a database from a newer schema version.
+
+## 05 Enrollment and credentials
+
+- [ ] Parse TinyTuya `devices.json` and show an import preview with masked identifiers.
+- [ ] Validate required fields and report malformed or duplicate entries per device.
+- [ ] Require an explicit home selection before saving. Repeat the same import and verify no duplicates.
+- [ ] Save each local key in the OS secret store and persist only its reference in SQLite.
+- [ ] Test enrollment failure between key creation and database commit. Clean up the orphaned credential.
+- [ ] Implement a locked-keyring state and a clear retry action without plaintext fallback.
+- [ ] Handle a device whose key changed after re-pairing. Preserve its verified identity and prompt for authorized replacement.
+- [ ] Implement local removal with a preview of affected groups, grants and schedules. Leave vendor pairing intact.
+
+## 06 Device profiles and connections
+
+- [ ] Define the TOML profile schema with version, product matches, channel kinds, DP IDs and optional properties.
+- [ ] Reject duplicate DP assignments, unsupported types and ambiguous matches.
+- [ ] Implement read-only inspection and an owner confirmation step for custom mappings.
+- [ ] Store local and cloud write verification independently for each channel.
+- [ ] Share discovery across all devices and maintain a single connection owner per module.
+- [ ] Authenticate a discovered device before updating its stored address.
+- [ ] Add bounded reconnect attempts with backoff and jitter. Reset backoff after successful communication.
+- [ ] Distinguish locked, connecting, online, stale, offline and unsupported states in the domain model.
+- [ ] Verify reconnection after an IP change, router restart, suspend and resume.
+
+## 07 State and command processing
+
+- [ ] Keep observed value, pending intent, observation time, source and revision separately.
+- [ ] Validate value type, range, verified mapping and current permissions before accepting a write.
+- [ ] Implement a bounded queue per device and allow independent devices to progress concurrently.
+- [ ] Persist request IDs before dispatch. Return the recorded outcome for a repeated identical request.
+- [ ] Reject a reused ID carrying a different payload and a request with a stale expected revision.
+- [ ] Confirm writes using a new matching report. Query once when confirmation is missing.
+- [ ] Return unknown when evidence is insufficient. Prevent cloud replay after an uncertain LAN write.
+- [ ] Merge physical switch changes, partial reports and rapid successive updates without losing unrelated channel state.
+- [ ] Simulate an out-of-order snapshot, late confirmation and lost subscription. Verify the UI eventually receives fresh state.
+- [ ] Restart during a pending operation. Mark it unknown and reconcile without repeating it.
+
+## 08 IPC and CLI
+
+- [ ] Create the private Unix socket, validate peer UID and test refusal of another Linux user.
+- [ ] Implement protocol version checks, request IDs, frame-size bounds and malformed JSON responses.
+- [ ] Add `discover`, `device inspect`, `status`, `channel set`, `group set` and `watch` commands.
+- [ ] Support explicit home selection and reject ambiguous display names.
+- [ ] Add JSON output, human-readable errors and documented exit codes.
+- [ ] Provide snapshot and cursor subscriptions. Force a refresh after event loss or a daemon restart.
+- [ ] Simulate a slow client and prove that it cannot block device processing.
+- [ ] Run the CLI examples from [the IPC contract](archtecture.md#5-ipc-and-cli-contract) against the fake adapter.
+
+## 09 Rooms, groups and bulk actions
+
+- [ ] Create, rename and remove rooms without deleting physical devices or channels.
+- [ ] Assign two channels from one module to different rooms and save independent labels.
+- [ ] Create an explicit test group and separate household groups for selected lights and fans.
+- [ ] Exclude master controls and unknown properties from automatic group suggestions.
+- [ ] Resolve group membership once, remove duplicates and authorize every target before dispatch.
+- [ ] Reject a group containing a restricted channel before any physical action occurs.
+- [ ] Test an 18-channel group on fixtures. With one eight-node module offline, expect 10 confirmed and 8 unavailable when the other two succeed.
+- [ ] Display failed or uncertain channels separately. Retry only reviewed failures with fresh IDs.
+- [ ] Validate individual controls on the installed modules. Run live group tests only on selected safe loads.
+
+**M1 exit** — Local operation survives a daemon restart and WAN loss. The CLI reports actual outcomes for every verified channel. Record the verified count out of 18.
+
+## 10 GTK4 desktop
+
+- [ ] Build the main window with home selector, room sidebar, favourites and connection status.
+- [ ] Add empty, loading, locked, offline, permission-denied and partial-support states.
+- [ ] Render all verified switch channels with independent room labels and keyboard navigation.
+- [ ] Show desired and confirmed state distinctly while a write is pending. Include the last observation time when stale.
+- [ ] Add the profile inspector, mapping verification screen and masked device diagnostics.
+- [ ] Add group previews with affected channel counts and a per-channel result panel.
+- [ ] Implement migration 002 for favourites and preferences. Filter favourites after permission changes.
+- [ ] Test light and dark themes, high contrast, keyboard-only navigation and narrow window widths.
+- [ ] Ensure closing the main window frees window resources and leaves the daemon running.
+
+## 11 Niri, tray and service lifecycle
+
+- [ ] Package the user service with controlled restart behavior and graceful shutdown.
+- [ ] Start the tray separately from the GTK window. Detect a missing tray host and preserve the launcher path.
+- [ ] Show favourite actions in the tray and synchronize their state with physical switch changes.
+- [ ] Provide sample Niri bindings using explicit home IDs and absolute on/off commands.
+- [ ] Support an event-driven Waybar summary and avoid spawning a new process every second.
+- [ ] Deduplicate repeated offline notifications and avoid exposing private household details on the lock screen.
+- [ ] Test startup after login, logout, suspend, crash recovery and a locked keyring.
+
+**M2 exit** — The same light can be controlled from GTK, CLI and tray where supported. Manual changes reach every connected view. Window closure leaves the shortcuts functional.
+
+## 12 Shared server and identity
+
+- [ ] Keep the web listener off on a fresh installation. Require explicit selection of the bind address and HTTPS configuration.
+- [ ] Select a private network path for household access and document what happens if the host sleeps.
+- [ ] Configure an OpenID Connect issuer, registered redirect URI and authorization code flow with PKCE.
+- [ ] Validate issuer, audience, state and nonce with a maintained library. Bind each account to issuer and subject.
+- [ ] Link the first web owner through a local approval step. Never assign ownership to the first anonymous visitor.
+- [ ] Issue opaque sessions with secure, HttpOnly cookies, explicit SameSite policy, expiration and server-side revocation.
+- [ ] Validate request origins and CSRF tokens for state changes. Rate-limit login and redemption attempts.
+- [ ] Test expired sessions, logout, identity provider downtime and a daemon restart with local control still available.
+
+## 13 Home roles and invitations
+
+- [ ] Implement the [permission matrix](archtecture.md#6-shared-home-and-trust-boundaries) once and call it from every entry point.
+- [ ] Restrict admin creation, admin removal and ownership transfer to the current owner.
+- [ ] Generate expiring single-use invitations. Persist only the token digest and approved role.
+- [ ] Let the inviter select view or control grants per channel for a guest. Preview the exact list before generating a QR code.
+- [ ] Snapshot room-based selections into channel grants. Verify that newly installed devices remain private.
+- [ ] Remove invitation secrets from browser history and analytics. Require authentication before redemption.
+- [ ] Redeem an invitation and copy grants in one transaction. Race two redemptions and confirm only one succeeds.
+- [ ] Reject expired, revoked and already-used invites. Recheck the issuer's current authority.
+- [ ] Revoke access, close affected streams, invalidate outstanding invitations and cancel undispatched operations.
+- [ ] Test ownership transfer and verify that one owner remains after success or transaction rollback.
+
+## 14 Mobile panel and remote controls
+
+- [ ] Implement home listing, visible channels, state updates and membership routes from the API contract.
+- [ ] Build a responsive phone view with room navigation, touch controls and a clear offline indicator.
+- [ ] Filter device names, counts, channel readings, group contents and activity history by current authorization.
+- [ ] Authenticate WebSocket upgrades, validate origins and recheck grants on every delivered event.
+- [ ] Reconnect after a network change using a fresh filtered snapshot.
+- [ ] Avoid caching authenticated responses and prohibit offline replay of queued commands.
+- [ ] Show useful errors when the server is sleeping, a session expires or a command is uncertain.
+- [ ] Verify that no local key, provider token or developer credential reaches a browser response.
+
+## 15 Shared-home acceptance tests
+
+- [ ] Create homes H1 and H2 with deliberately overlapping child IDs and separate owners.
+- [ ] Test owner, admin, member, guest and nonmember access for every route and event type.
+- [ ] Give a guest view access to one channel and control access to a second. Verify that a third stays hidden.
+- [ ] Confirm a guest cannot change a read-only channel through a group or an automation.
+- [ ] Attempt a cross-home channel reference in a controlled fixture and verify rejection before dispatch.
+- [ ] Revoke a guest while their dashboard is open. Confirm no further state or control access.
+- [ ] Transfer service ownership of the hardware from the laptop to the always-on host. Stop the former device manager before starting the new one.
+- [ ] Verify cold boot, credential availability and a phone command without opening the desktop UI.
+
+**M3 exit** — A family member uses only their own login. The owner can revoke access immediately. Local household membership never changes Smart Life membership.
+
+## 16 Optional cloud account integration
+
+- [ ] Obtain an independently authorized developer configuration. Keep shared provider secrets out of distributed binaries.
+- [ ] Validate the supported onboarding flow. Ship QR login only after independent client authorization is confirmed.
+- [ ] Build one client and token store per provider, region and account. Verify that refresh is serialized per account.
+- [ ] Implement migration 003 for capability results, upstream membership snapshots and sync cursors.
+- [ ] Import homes, rooms, device identifiers, supported functions and status with pagination.
+- [ ] Match imports to local devices using verified identifiers and owner confirmation for ambiguous cases.
+- [ ] Preserve local labels and groups on resync. Preview removals and disable unavailable controls.
+- [ ] Test separate India and UAE account fixtures with overlapping upstream IDs and isolated tokens.
+- [ ] Handle revoked authorization, service quota errors and temporary outages without blocking LAN commands.
+- [ ] Add explicit cloud fallback only for verified equivalent capabilities. Test pre-dispatch LAN failure and post-dispatch timeout separately.
+
+## 17 Native Smart Life sharing
+
+- [ ] Distinguish household members from Smart Life members with separate views and action labels.
+- [ ] Test home listing and member listing on an authorized test home.
+- [ ] Verify the actual account schema, regional eligibility and required privileges for adding a member.
+- [ ] Enable invite, role update and removal separately after each operation succeeds in a test home.
+- [ ] Read back membership after a mutation and reflect the provider's confirmed result.
+- [ ] Explain regional or provider denials. Preserve independent household permissions and account separation.
+- [ ] If native management is unavailable, keep the section read-only or offer instructions for the vendor app.
+- [ ] Disconnect one account and verify its credentials are removed without disrupting unrelated homes.
+
+**M4 exit** — Publish a capability table by provider and region. Mark unavailable operations explicitly. A denied native invitation never silently creates an independent invitation.
+
+## 18 Scenes and automation engine
+
+- [ ] Implement migration 004 with home-scoped rules, ordered actions, triggers and execution records.
+- [ ] Add manually triggered scenes with explicit target states and a preview of affected channels.
+- [ ] Implement schedules in the home's IANA timezone. Test `Asia/Kolkata` and a timezone with daylight-saving transitions.
+- [ ] Add countdowns, sensor triggers and optional sunrise or sunset schedules using owner-configured location data.
+- [ ] Validate conditions against fresh observations and handle unknown values explicitly.
+- [ ] Recheck the creator's rights at execution time. Disable rules when the creator loses access.
+- [ ] Enforce an occurrence key, cooldown, causal chain limit and bounded action queue.
+- [ ] Skip missed actions after sleep by default. Test repeated and nonexistent local times.
+- [ ] Provide a dry run, per-action execution history, pause control and a global automation stop.
+- [ ] Add migration 005 only for verified meters. Test units, missing samples and counter resets before calculating totals.
+
+## 19 Failure and recovery tests
+
+- [ ] Simulate lost Wi-Fi, changed IPs, invalid device keys and missing optional DPs.
+- [ ] Test WAN loss while LAN works and LAN loss while an authorized cloud path is available.
+- [ ] Exercise simultaneous CLI, desktop and mobile writes to the same channel. Verify deterministic conflict handling.
+- [ ] Disconnect the device after a command is sent and before confirmation. Verify no automatic duplicate action.
+- [ ] Fill the command queue and slow down one event subscriber. Measure whether other devices remain responsive.
+- [ ] Simulate read-only storage and a failed transaction. Verify no new write is sent without a durable request record.
+- [ ] Restore a consistent backup to a clean directory. Check integrity, invalidate old sessions and reconcile device state.
+- [ ] Review logs, crash reports and exported diagnostics for keys, tokens, private addresses and personal account data.
+
+## 20 Performance measurements
+
+- [ ] Build in release mode and record CPU, RAM, kernel, power profile, network and device counts.
+- [ ] Measure daemon RSS and CPU for 10 idle minutes with the window closed and optional features off.
+- [ ] Measure the GTK process with 18 visible controls. Measure tray and web service overhead separately.
+- [ ] Benchmark 100 simulated confirmations and record p50, p95 and timeout count. Report safe physical observations separately.
+- [ ] Measure recovery after restoring the network. Record how long all channels remain stale.
+- [ ] Compare results with the [performance targets](plan.md#5-lightweight-targets). Document deviations and remaining bottlenecks.
+- [ ] Run a 24-hour soak test with the simulator and check memory, open file descriptors and reconnect counts.
+
+## 21 Packaging and deployment
+
+- [ ] Build an Arch PKGBUILD for the daemon, CLI and optional desktop components.
+- [ ] Include the desktop entry, icons, systemd user unit, shell completions and example Niri bindings.
+- [ ] Test installation as a regular user on a clean Arch environment.
+- [ ] Evaluate a Flatpak desktop client separately. Verify narrow IPC access to the host daemon before offering it.
+- [ ] Document backup, restore, key replacement, data export and service migration.
+- [ ] Test an upgrade from a populated older schema with a matching binary and database rollback path.
+- [ ] Verify uninstall behavior preserves household data unless explicit removal is requested.
+- [ ] Review dependencies and licenses, publish required attribution and record artifact checksums.
+
+## 22 Final release decision
+
+- [ ] Record passing, failed and unsupported results for each module, firmware version and observed channel mapping.
+- [ ] Run the clean-install walkthrough from enrollment to a confirmed local command.
+- [ ] Demonstrate a room action, a partial group failure and recovery after a service restart.
+- [ ] Demonstrate guest enrollment, limited visibility, active-session revocation and audit history.
+- [ ] Confirm the release has no dependency on cloud access for enrolled local devices.
+- [ ] Publish tested capabilities, known limitations, measurements and recovery steps.
+- [ ] Tag the release only when included features meet their exit tests. Leave unavailable optional features disabled and documented.
+
+**M5 exit** — A second installation can reproduce the documented behavior, restore its data and identify unsupported features without reading the implementation.
