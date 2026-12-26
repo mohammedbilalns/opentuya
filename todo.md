@@ -87,16 +87,16 @@ Use this as the implementation tracker. Check a task only after its behavior is 
 
 ## 07 State and command processing
 
-- [ ] Keep observed value, pending intent, observation time, source and revision separately.
-- [ ] Validate value type, range, verified mapping and current permissions before accepting a write.
-- [ ] Implement a bounded queue per device and allow independent devices to progress concurrently.
-- [ ] Persist request IDs before dispatch. Return the recorded outcome for a repeated identical request.
-- [ ] Reject a reused ID carrying a different payload and a request with a stale expected revision.
-- [ ] Confirm writes using a new matching report. Query once when confirmation is missing.
-- [ ] Return unknown when evidence is insufficient. Prevent cloud replay after an uncertain LAN write.
-- [ ] Merge physical switch changes, partial reports and rapid successive updates without losing unrelated channel state.
-- [ ] Simulate an out-of-order snapshot, late confirmation and lost subscription. Verify the UI eventually receives fresh state.
-- [ ] Restart during a pending operation. Mark it unknown and reconcile without repeating it.
+- [x] Keep observed value, pending intent, observation time, source and revision separately.
+- [x] Validate value type, range, verified mapping and current permissions before accepting a write.
+- [x] Implement a bounded queue per device and allow independent devices to progress concurrently.
+- [x] Persist request IDs before dispatch. Return the recorded outcome for a repeated identical request.
+- [x] Reject a reused ID carrying a different payload and a request with a stale expected revision.
+- [x] Confirm writes using a new matching report. Query once when confirmation is missing.
+- [x] Return unknown when evidence is insufficient. Prevent cloud replay after an uncertain LAN write.
+- [x] Merge physical switch changes, partial reports and rapid successive updates without losing unrelated channel state.
+- [x] Simulate an out-of-order snapshot, late confirmation and lost subscription. Verify the UI eventually receives fresh state.
+- [x] Restart during a pending operation. Mark it unknown and reconcile without repeating it.
 
 ## 08 IPC and CLI
 

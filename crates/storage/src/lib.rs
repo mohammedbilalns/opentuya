@@ -1,6 +1,7 @@
 //! Local SQLite storage, private XDG paths, migrations, enrollment, and secrets.
 
 pub mod bootstrap;
+pub mod commands;
 pub mod enrollment;
 pub mod error;
 pub mod import;
@@ -15,6 +16,10 @@ pub mod worker;
 pub use bootstrap::{
     DEFAULT_HOME_ID, DEFAULT_HOME_NAME, DEFAULT_OWNER_ID, DEFAULT_OWNER_NAME, DEFAULT_TIMEZONE,
     LOCAL_OWNER_ISSUER, LOCAL_OWNER_SUBJECT, LocalBootstrap, ensure_local_owner_and_home,
+};
+pub use commands::{
+    StoredCommand, StoredCommandStatus, StoredObservation, finish_command, get_command,
+    insert_pending_command, mark_interrupted_pending_unknown, upsert_observation,
 };
 pub use enrollment::{
     ImportOutcome, ImportReport, KeyRotationResult, enroll_candidate, enroll_import,

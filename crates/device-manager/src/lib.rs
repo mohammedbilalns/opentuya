@@ -1,8 +1,16 @@
-//! Shared discovery, single connection owner per module, and bounded reconnection.
+//! Shared discovery, single connection owner, bounded reconnection, and command engine.
 
+pub mod command_types;
+pub mod engine;
 pub mod manager;
 pub mod reconnect;
 
+pub use command_types::{
+    ChannelState, CommandError, CommandRecord, CommandStatus, CommandStore, CommandTransport,
+    EventHub, ObservationReport, PendingIntent, PollEvents, SequencedEvent, StateEvent,
+    SubmitOutcome, WriteCommand,
+};
+pub use engine::{CommandEngine, EngineConfig};
 pub use manager::{
     AddressUpdateOutcome, AuthError, DeviceAuthenticator, DeviceManager, DiscoveryHint,
     ManagerError, ModuleConnection, SharedDiscovery,
