@@ -2,34 +2,368 @@
 
 Local-first Linux smart home controller workspace in safe Rust (`unsafe_code = "forbid"`).
 
-See [docs/plan.md](docs/plan.md), [docs/architecture.md](docs/architecture.md), [docs/db.md](docs/db.md), and [todo.md](todo.md).
+> **Current status:** See [docs/release-status.md](docs/release-status.md). All workspace crates compile and pass automated tests (`78 passed, 0 failed`), and the 2-node Aziot `V3_5` module (Unit C) is locally verified via `tuya-probe` (`2/2` switches, `2/18` overall). `tuyad --serve-fixtures` currently runs against the built-in fake adapter; 8-node Units A/B, live cloud/QR sync, and native Smart Life sharing remain disabled/pending.
+
+## Documentation
+
+- [Plan & lightweight targets](docs/plan.md)
+- [Architecture & IPC contract](docs/architecture.md)
+- [SQLite schema & migrations](docs/db.md)
+- [Hardware mapping & probe notes](docs/hardware-notes.md)
+- [Shared homes & web API](docs/sharing.md)
+- [Performance measurements](docs/performance.md)
+- [Operations, backup, restore & licenses](docs/operations.md)
+- [Release readiness status](docs/release-status.md)
+- [Implementation checklist](todo.md)
 
 ## Workspace Layout
 
-- `apps/tuyad` — controller daemon (optional features: `desktop`, `sharing`, `cloud`; all off by default)
-- `apps/tuyactl` — command-line client
-- `crates/domain` — typed IDs, domain models, synthetic fixtures, fake adapter, and redacted trace helpers
+### Applications (`apps/`)
+
+- `apps/tuyad` — controller daemon (optional Cargo features: `desktop`, `sharing`, `cloud`; all off by default)
+- `apps/tuyactl` — command-line client (Unix socket IPC, JSON output, Waybar stream)
+- `apps/tuya-probe` — read-only-by-default Rustuya LAN probe for verifying real Tuya/Aziot DP mappings
+- `apps/desktop` (`tuya-desktop`) — desktop UI state model and optional GTK4/Libadwaita window (`--features gtk`)
+- `apps/tray` (`tuya-tray`) — standalone tray launcher and lifecycle/notification model
+
+### Crates (`crates/`)
+
+- `crates/domain` (`tuya-domain`) — typed IDs, domain models, synthetic fixtures, fake adapter, redacted trace helpers
+- `crates/storage` (`tuya-storage`) — private XDG paths, SQLite migrations `001`–`005`, single blocking worker, TinyTuya import, keyring boundary, rooms/groups, backup/restore, meter rollups
+- `crates/profiles` (`tuya-profiles`) — TOML device profile schema, validation, and product matching
+- `crates/device-manager` (`tuya-device-manager`) — shared discovery, single connection owner, bounded reconnect jitter, command engine, group bulk execution
+- `crates/ipc` (`tuya-ipc`) — private Unix socket protocol v1, peer UID verification, cursor ring buffer
+- `crates/automation` (`tuya-automation`) — scenes, IANA timezone schedules (`jiff`, DST-safe), countdowns, sensor/solar triggers, guarded rule engine
+- `crates/sharing` (`tuya-sharing`) — OIDC PKCE, opaque sessions, CSRF/rate limits, 6-role permissions, single-use invites, Axum HTTP/WebSocket API
+- `crates/tuya-cloud` (`tuya-cloud`) — isolated disabled-by-default multi-account/region cloud sync and gated native Smart Life sharing
 
 `Cargo.lock` is intentionally tracked for reproducible application builds.
 
 ## Toolchain and Supported Linux Targets
 
-The Rust toolchain is pinned in [rust-toolchain.toml](rust-toolchain.toml) (`1.95.0`).
+The Rust toolchain is pinned in [rust-toolchain.toml](rust-toolchain.toml) (`1.95.0`, components `rustfmt` and `clippy`, `minimal` profile).
 
 | Target triple | Tier | CI coverage |
 |---|---|---|
 | `x86_64-unknown-linux-gnu` | Primary | Formatting, Clippy, tests, release build |
 | `aarch64-unknown-linux-gnu` | Secondary | Cross-target `cargo check --no-default-features` |
 
-## Common Commands
+## Prerequisites
+
+### 1. System packages
+
+**Arch Linux:**
+
+```sh
+sudo pacman -S --needed base-devel git pkgconf rustup
+# Optional: GTK4/Libadwaita desktop GUI
+sudo pacman -S --needed gtk4 libadwaita
+# Optional: OS credential store (Secret Service), Waybar, desktop file validator
+sudo pacman -S --needed libsecret waybar desktop-file-utils
+# Optional: aarch64 cross-check linker (CI)
+sudo pacman -S --needed aarch64-linux-gnu-gcc
+```
+
+**Debian / Ubuntu:**
+
+```sh
+sudo apt install build-essential git pkg-config curl
+# Optional: GTK4/Libadwaita desktop GUI
+sudo apt install libgtk-4-dev libadwaita-1-dev
+# Optional: cross-check linker
+sudo apt install gcc-aarch64-linux-gnu
+```
+
+SQLite is bundled via `rusqlite` (`features = ["bundled"]`), so no system `libsqlite3-dev` is required.
+
+### 2. Rust toolchain
+
+Install `rustup` (if not installed by your distro) and pull the pinned toolchain automatically from [rust-toolchain.toml](rust-toolchain.toml):
+
+```sh
+rustup toolchain install 1.95.0 --component rustfmt,clippy --profile minimal
+# Or, inside the repo, rustup picks up rust-toolchain.toml automatically:
+rustc --version
+```
+
+## Clone the Repository
+
+```sh
+git clone https://github.com/mohammedbilalns/opentuya.git
+cd opentuya
+```
+
+## Manual Compilation
+
+Use `--frozen` (or `--locked`) if you want Cargo to fail rather than modify `Cargo.lock`.
+
+### Release build (recommended for installation)
+
+```sh
+# Build every workspace binary in release mode (tuya-desktop without GTK)
+cargo build --workspace --release
+
+# Build tuya-desktop WITH the GTK4/Libadwaita window
+cargo build -p tuya-desktop --features gtk --release
+```
+
+Resulting binaries are written to `target/release/`:
+
+- `target/release/tuyad`
+- `target/release/tuyactl`
+- `target/release/tuya-tray`
+- `target/release/tuya-desktop`
+- `target/release/tuya-probe`
+
+### Minimal daemon and optional feature builds
+
+```sh
+# Core daemon with all optional features disabled
+cargo build -p tuyad --no-default-features --release
+
+# Daemon compiled with optional feature flags enabled
+cargo build -p tuyad --features desktop,sharing,cloud --release
+```
+
+### Debug builds (development)
+
+```sh
+cargo build --workspace
+cargo build -p tuya-desktop --features gtk
+```
+
+### Secondary target check (`aarch64-unknown-linux-gnu`)
+
+```sh
+rustup target add aarch64-unknown-linux-gnu
+cargo check --target aarch64-unknown-linux-gnu -p tuyad --no-default-features
+```
+
+## Installation
+
+Choose one of the three methods below after cloning and building.
+
+### Option A: System-wide manual install (`/usr/bin`, matches `PKGBUILD`)
+
+```sh
+sudo install -Dm755 target/release/tuyad /usr/bin/tuyad
+sudo install -Dm755 target/release/tuyactl /usr/bin/tuyactl
+sudo install -Dm755 target/release/tuya-tray /usr/bin/tuya-tray
+sudo install -Dm755 target/release/tuya-desktop /usr/bin/tuya-desktop
+sudo install -Dm755 target/release/tuya-probe /usr/bin/tuya-probe   # optional probe tool
+
+sudo install -Dm644 packaging/systemd/tuyad.service \
+  /usr/lib/systemd/user/tuyad.service
+sudo install -Dm644 packaging/systemd/tuya-tray.service \
+  /usr/lib/systemd/user/tuya-tray.service
+sudo install -Dm644 packaging/desktop/dev.opentuya.Desktop.desktop \
+  /usr/share/applications/dev.opentuya.Desktop.desktop
+sudo install -Dm644 packaging/desktop/dev.opentuya.Desktop.svg \
+  /usr/share/icons/hicolor/scalable/apps/dev.opentuya.Desktop.svg
+sudo install -Dm644 packaging/completions/tuyactl.bash \
+  /usr/share/bash-completion/completions/tuyactl
+sudo install -Dm644 packaging/niri/tuyad-binds.kdl \
+  /usr/share/doc/opentuya/examples/tuyad-binds.kdl
+sudo install -Dm644 packaging/waybar/config.jsonc \
+  /usr/share/doc/opentuya/examples/waybar-config.jsonc
+sudo install -Dm644 README.md /usr/share/doc/opentuya/README.md
+```
+
+### Option B: User-local install (no `sudo` required)
+
+Ensure `~/.local/bin` is on your `PATH`.
+
+```sh
+install -Dm755 target/release/tuyad ~/.local/bin/tuyad
+install -Dm755 target/release/tuyactl ~/.local/bin/tuyactl
+install -Dm755 target/release/tuya-tray ~/.local/bin/tuya-tray
+install -Dm755 target/release/tuya-desktop ~/.local/bin/tuya-desktop
+install -Dm755 target/release/tuya-probe ~/.local/bin/tuya-probe   # optional
+
+# Install user systemd units pointed at ~/.local/bin
+mkdir -p ~/.config/systemd/user
+sed "s|/usr/bin/|%h/.local/bin/|g" packaging/systemd/tuyad.service \
+  > ~/.config/systemd/user/tuyad.service
+sed "s|/usr/bin/|%h/.local/bin/|g" packaging/systemd/tuya-tray.service \
+  > ~/.config/systemd/user/tuya-tray.service
+
+# Desktop entry (pointed at ~/.local/bin), icon, and bash completion
+mkdir -p ~/.local/share/applications \
+  ~/.local/share/icons/hicolor/scalable/apps \
+  ~/.local/share/bash-completion/completions
+sed "s|/usr/bin/|${HOME}/.local/bin/|g" \
+  packaging/desktop/dev.opentuya.Desktop.desktop \
+  > ~/.local/share/applications/dev.opentuya.Desktop.desktop
+install -Dm644 packaging/desktop/dev.opentuya.Desktop.svg \
+  ~/.local/share/icons/hicolor/scalable/apps/dev.opentuya.Desktop.svg
+install -Dm644 packaging/completions/tuyactl.bash \
+  ~/.local/share/bash-completion/completions/tuyactl
+```
+
+### Option C: Arch Linux package (`makepkg`)
+
+[packaging/arch/PKGBUILD](packaging/arch/PKGBUILD) expects a source tarball named `opentuya-0.1.0.tar.gz` next to it (and requires `gtk4` and `libadwaita` installed because `build()` compiles `tuya-desktop --features gtk`).
+
+> **Note:** Syntax checks pass (`bash -n`), and desktop/unit validation passes, but a clean-Arch `makepkg` + `pacman -R` run has not yet been performed.
+
+```sh
+git archive --format=tar.gz --prefix=opentuya-0.1.0/ \
+  -o packaging/arch/opentuya-0.1.0.tar.gz HEAD
+cd packaging/arch
+makepkg -si
+```
+
+## Running the Tools
+
+### `tuyad` (daemon)
+
+```sh
+tuyad --version
+tuyad --check
+# Serve the synthetic fixtures over the default private Unix socket
+# ($XDG_RUNTIME_DIR/tuyad/tuyad.sock) or a custom path:
+tuyad --serve-fixtures
+tuyad --serve-fixtures --socket /tmp/tuyad-dev/tuyad.sock
+```
+
+### `tuyactl` (CLI)
+
+Exit codes: `0` confirmed success, `1` execution failure, `2` invalid input (including ambiguous display names), `3` partial or uncertain outcome.
+
+```sh
+tuyactl --version
+tuyactl --fixtures
+tuyactl discover
+tuyactl --home h1 status
+tuyactl --home h1 --json device inspect dev_eight_01
+tuyactl --home h1 channel set ch_porch on --expected-revision 1 --id req_demo_1
+tuyactl --home h1 group set evening-lights off
+tuyactl --home h1 watch --count 5
+tuyactl --home h1 watch --waybar
+```
+
+Pass `--socket PATH` when connecting to a non-default socket.
+
+### `tuya-desktop` and `tuya-tray`
+
+```sh
+# Opens the GTK4/Libadwaita window when compiled with --features gtk;
+# prints a summary and exits 0 when compiled without it.
+tuya-desktop
+
+# Tray launcher (degrades cleanly when no StatusNotifier watcher is running).
+# Set TUYA_TRAY_HOST_PRESENT=1 to signal an active tray host.
+tuya-tray
+```
+
+Closing the `tuya-desktop` window frees window resources and leaves `tuyad` running.
+
+### `tuya-probe` (real LAN hardware verification)
+
+Read-only by default. Pass local keys via `TUYA_LOCAL_KEY`, `--key-env`, or a `chmod 600` `--key-file` (never pass keys on the CLI). Keep `private/` gitignored and never commit real device IDs, product keys, LAN IPs, or raw payloads.
+
+```sh
+# 1. Discover Tuya devices on the local network (output masks IDs and product keys)
+tuya-probe discover --seconds 8
+
+# 2. Read-only snapshot + watch for manual wall-switch flips
+tuya-probe probe \
+  --id "<device-id>" \
+  --addr "<lan-ip>" \
+  --version 3.5 \
+  --key-file private/unit.key \
+  --watch 60 \
+  --label "unit_label" \
+  --fixture-out private/unit_sanitized.json
+
+# 3. Single explicit write + fresh matching report + automatic restore (safe load only)
+tuya-probe probe \
+  --id "<device-id>" \
+  --addr "<lan-ip>" \
+  --version 3.5 \
+  --key-file private/unit.key \
+  --set-dp 1 \
+  --value true \
+  --confirm-write \
+  --restore
+```
+
+Add `--eight-node` on 8-node modules so timer DPs `7` and `8` are rejected for writes. DP `13` (master) stays disabled unless `--allow-master` is also supplied. See [docs/hardware-notes.md](docs/hardware-notes.md) for Unit C's verified output.
+
+## Desktop & Service Integration
+
+### Systemd user services
+
+Note that [packaging/systemd/tuyad.service](packaging/systemd/tuyad.service) invokes `/usr/bin/tuyad` with no arguments (which currently prints version and exits until live daemon startup is wired); pass `--serve-fixtures` via a drop-in override if you want to run the fixture server under systemd while testing.
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now tuyad.service
+systemctl --user enable --now tuya-tray.service
+systemctl --user status tuyad.service tuya-tray.service
+```
+
+Validate unit syntax at any time:
+
+```sh
+systemd-analyze --user verify packaging/systemd/tuyad.service packaging/systemd/tuya-tray.service
+```
+
+### Niri keybindings
+
+Copy snippets from [packaging/niri/tuyad-binds.kdl](packaging/niri/tuyad-binds.kdl) into `~/.config/niri/config.kdl`. Always use explicit `--home` IDs and absolute `on`/`off` commands (never blind toggles).
+
+### Waybar module
+
+Merge [packaging/waybar/config.jsonc](packaging/waybar/config.jsonc) into `~/.config/waybar/config.jsonc` (`tuyactl --home h1 watch --waybar` streams JSON updates over one persistent subscription rather than polling every second).
+
+### Bash completions
+
+After installing `tuyactl.bash` above, open a new shell or run:
+
+```sh
+source ~/.local/share/bash-completion/completions/tuyactl   # user-local install
+# or:
+source /usr/share/bash-completion/completions/tuyactl       # system-wide install
+```
+
+## Paths, Permissions, and Secrets
+
+| Purpose | Path | Expected mode |
+|---|---|---|
+| Config directory | `$XDG_CONFIG_HOME/tuyad` (`~/.config/tuyad`) | `0700` |
+| Data directory | `$XDG_DATA_HOME/tuyad` (`~/.local/share/tuyad`) | `0700` |
+| SQLite database | `~/.local/share/tuyad/tuyad.db` (`WAL` mode) | `0600` |
+| Runtime Unix socket | `$XDG_RUNTIME_DIR/tuyad/tuyad.sock` | `0600` in `0700` dir |
+| Device local keys | OS Secret Service (`keyring` crate) | Keyring-protected (no plaintext fallback) |
+
+Symlinks and group/world-accessible modes (`mode & 0o077 != 0`) are rejected at startup.
+
+## Testing and Quality Checks
 
 ```sh
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy -p tuya-desktop --features gtk --all-targets -- -D warnings
 cargo test --workspace
 cargo build -p tuyad --no-default-features
 cargo build -p tuyad --features desktop,sharing,cloud
 cargo build --workspace --release
 ```
 
+Run the simulated confirmation/reconnect benchmark in release mode:
+
+```sh
+cargo test -p tuya-device-manager --release --test perf_bench -- --nocapture
+```
+
 Set `TUYAD_TEST_SECRETS` (comma-separated) to extend the canary secret list checked by `crates/domain/tests/secret_leak.rs`.
+
+## Backup, Restore, Upgrades, and Uninstall
+
+See [docs/operations.md](docs/operations.md) for the full procedure. Summary:
+
+- **Backup:** Use `tuya_storage::backup_database` (`VACUUM INTO`, mode `0600`).
+- **Restore:** Use `tuya_storage::restore_database` into a clean directory; it verifies integrity and foreign keys, revokes active sessions and unused invitations, marks pending commands `unknown`, and marks observations stale.
+- **Upgrade:** Stop `tuyad.service`, take a backup, install the new binaries, and restart. Failed forward migrations roll back atomically and newer schema versions are refused.
+- **Uninstall:** Remove the installed binaries/units (or `sudo pacman -R opentuya`). Household data under `~/.local/share/tuyad`, `~/.config/tuyad`, and OS keyring entries are preserved unless you delete them explicitly.
