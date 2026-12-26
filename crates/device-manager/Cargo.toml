@@ -13,4 +13,5 @@ tuya-domain = { workspace = true }
 
 [dev-dependencies]
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
+tuya-cloud = { path = "../tuya-cloud" }
 tuya-storage = { path = "../storage" }

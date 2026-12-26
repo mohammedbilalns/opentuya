@@ -1,5 +1,6 @@
 //! Local SQLite storage, private XDG paths, migrations, enrollment, and secrets.
 
+pub mod backup;
 pub mod bootstrap;
 pub mod commands;
 pub mod desktop;
@@ -16,6 +17,7 @@ pub mod secrets;
 pub mod verification;
 pub mod worker;
 
+pub use backup::{RestoreSummary, backup_database, restore_database};
 pub use bootstrap::{
     DEFAULT_HOME_ID, DEFAULT_HOME_NAME, DEFAULT_OWNER_ID, DEFAULT_OWNER_NAME, DEFAULT_TIMEZONE,
     LOCAL_OWNER_ISSUER, LOCAL_OWNER_SUBJECT, LocalBootstrap, ensure_local_owner_and_home,

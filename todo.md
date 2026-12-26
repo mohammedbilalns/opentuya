@@ -236,14 +236,14 @@ Use this as the implementation tracker. Check a task only after its behavior is 
 
 ## 19 Failure and recovery tests
 
-- [ ] Simulate lost Wi-Fi, changed IPs, invalid device keys and missing optional DPs.
-- [ ] Test WAN loss while LAN works and LAN loss while an authorized cloud path is available.
-- [ ] Exercise simultaneous CLI, desktop and mobile writes to the same channel. Verify deterministic conflict handling.
-- [ ] Disconnect the device after a command is sent and before confirmation. Verify no automatic duplicate action.
-- [ ] Fill the command queue and slow down one event subscriber. Measure whether other devices remain responsive.
-- [ ] Simulate read-only storage and a failed transaction. Verify no new write is sent without a durable request record.
-- [ ] Restore a consistent backup to a clean directory. Check integrity, invalidate old sessions and reconcile device state.
-- [ ] Review logs, crash reports and exported diagnostics for keys, tokens, private addresses and personal account data.
+- [x] Simulate lost Wi-Fi, changed IPs, invalid device keys and missing optional DPs.
+- [x] Test WAN loss while LAN works and LAN loss while an authorized cloud path is available.
+- [x] Exercise simultaneous CLI, desktop and mobile writes to the same channel. Verify deterministic conflict handling.
+- [x] Disconnect the device after a command is sent and before confirmation. Verify no automatic duplicate action.
+- [x] Fill the command queue and slow down one event subscriber. Measure whether other devices remain responsive.
+- [x] Simulate read-only storage and a failed transaction. Verify no new write is sent without a durable request record.
+- [x] Restore a consistent backup to a clean directory. Check integrity, invalidate old sessions and reconcile device state.
+- [x] Review logs, crash reports and exported diagnostics for keys, tokens, private addresses and personal account data.
 
 ## 20 Performance measurements
 
