@@ -19,6 +19,12 @@ pub enum SharingError {
     OriginMismatch,
     CsrfMismatch,
     RateLimited { retry_after_ms: u64 },
+    Forbidden,
+    AuthenticationRequired,
+    PreviewConfirmationRequired,
+    InvitationInvalidOrExpired,
+    IssuerAuthorityRevoked,
+    InvalidOwnershipTransfer(String),
     Storage(String),
     EntropyFailure(String),
 }
@@ -48,6 +54,22 @@ impl fmt::Display for SharingError {
             Self::CsrfMismatch => f.write_str("CSRF token is missing or invalid"),
             Self::RateLimited { retry_after_ms } => {
                 write!(f, "too many attempts; retry after {retry_after_ms}ms")
+            }
+            Self::Forbidden => f.write_str("actor lacks authority for this home action"),
+            Self::AuthenticationRequired => {
+                f.write_str("authentication is required before redeeming an invitation")
+            }
+            Self::PreviewConfirmationRequired => {
+                f.write_str("inviter must review and confirm the exact grant preview first")
+            }
+            Self::InvitationInvalidOrExpired => {
+                f.write_str("invitation is invalid, expired, revoked, or already redeemed")
+            }
+            Self::IssuerAuthorityRevoked => {
+                f.write_str("invitation issuer no longer holds authority to grant this role")
+            }
+            Self::InvalidOwnershipTransfer(msg) => {
+                write!(f, "invalid ownership transfer: {msg}")
             }
             Self::Storage(msg) => write!(f, "sharing storage error: {msg}"),
             Self::EntropyFailure(msg) => write!(f, "secure random generation failed: {msg}"),

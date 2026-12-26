@@ -160,16 +160,16 @@ Use this as the implementation tracker. Check a task only after its behavior is 
 
 ## 13 Home roles and invitations
 
-- [ ] Implement the [permission matrix](archtecture.md#6-shared-home-and-trust-boundaries) once and call it from every entry point.
-- [ ] Restrict admin creation, admin removal and ownership transfer to the current owner.
-- [ ] Generate expiring single-use invitations. Persist only the token digest and approved role.
-- [ ] Let the inviter select view or control grants per channel for a guest. Preview the exact list before generating a QR code.
-- [ ] Snapshot room-based selections into channel grants. Verify that newly installed devices remain private.
-- [ ] Remove invitation secrets from browser history and analytics. Require authentication before redemption.
-- [ ] Redeem an invitation and copy grants in one transaction. Race two redemptions and confirm only one succeeds.
-- [ ] Reject expired, revoked and already-used invites. Recheck the issuer's current authority.
-- [ ] Revoke access, close affected streams, invalidate outstanding invitations and cancel undispatched operations.
-- [ ] Test ownership transfer and verify that one owner remains after success or transaction rollback.
+- [x] Implement the [permission matrix](archtecture.md#6-shared-home-and-trust-boundaries) once and call it from every entry point.
+- [x] Restrict admin creation, admin removal and ownership transfer to the current owner.
+- [x] Generate expiring single-use invitations. Persist only the token digest and approved role.
+- [x] Let the inviter select view or control grants per channel for a guest. Preview the exact list before generating a QR code.
+- [x] Snapshot room-based selections into channel grants. Verify that newly installed devices remain private.
+- [x] Remove invitation secrets from browser history and analytics. Require authentication before redemption.
+- [x] Redeem an invitation and copy grants in one transaction. Race two redemptions and confirm only one succeeds.
+- [x] Reject expired, revoked and already-used invites. Recheck the issuer's current authority.
+- [x] Revoke access, close affected streams, invalidate outstanding invitations and cancel undispatched operations.
+- [x] Test ownership transfer and verify that one owner remains after success or transaction rollback.
 
 ## 14 Mobile panel and remote controls
 
