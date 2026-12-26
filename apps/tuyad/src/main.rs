@@ -1,5 +1,20 @@
 mod backend;
+mod backend_discovery;
+mod backend_group;
+mod backend_probe;
+mod backend_status;
+#[cfg(test)]
+mod backend_tests;
+mod backend_write;
+mod dp_observe;
+mod dp_write;
 mod lan;
+mod lan_batch_write;
+mod lan_confirm;
+#[cfg(test)]
+mod lan_group_tests;
+mod lan_session;
+mod lan_write;
 mod ops_core;
 mod ops_extra;
 

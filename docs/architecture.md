@@ -124,6 +124,8 @@ tuyactl --home h1 watch
 
 Use exit code 0 for confirmed success, 1 for execution failure, 2 for invalid input and 3 for partial or uncertain outcomes. Print machine-readable results to stdout and diagnostics to stderr. A Niri binding invokes the same explicit group command. Waybar can consume a filtered watch stream.
 
+The `status` command queries enrolled LAN devices in the selected home concurrently, persists fresh DP reports and then returns the snapshot. `ui.snapshot` remains a cached database read so UI rendering does not wait on device I/O. The desktop runs `status` on a worker thread when it refreshes, then renders the updated snapshot. Group writes combine all verified target DPs for each physical device into one control frame, while distinct devices run concurrently. Each result still requires a matching fresh report or a readback query.
+
 ## 6. Shared home and trust boundaries
 
 The local owner bootstraps the home through the private socket. For the optional web panel use an established OpenID Connect provider with authorization code and PKCE. Bind accounts by issuer and subject. Store a server-side session with an opaque secure cookie. Require HTTPS, CSRF protection on mutations, validated WebSocket origins and rate limits. A private network such as Tailscale can limit exposure. Keep application authorization active on that network.

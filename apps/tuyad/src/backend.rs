@@ -13,14 +13,15 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tuya_automation::AutomationEngine;
 use tuya_ipc::{AsyncIpcHandler, ErrorCode, IpcRequest, PROTOCOL_VERSION, error_frame};
 use tuya_storage::{
-    ImportBatch, MIGRATIONS, OsSecretStore, XdgPaths, apply_migrations, check_sqlite_capabilities,
-    configure_connection, ensure_local_owner_and_home, prepare_private_db_file,
+    ImportBatch, MIGRATIONS, OsSecretStore, SecretStore, XdgPaths, apply_migrations,
+    check_sqlite_capabilities, configure_connection, ensure_local_owner_and_home,
+    prepare_private_db_file,
 };
 
 /// Mutable core state guarded by a synchronous mutex (never held across `.await`).
 pub struct DaemonCore {
     pub conn: Connection,
-    pub secret_store: Arc<OsSecretStore>,
+    pub secret_store: Arc<dyn SecretStore>,
     pub owner_id: String,
     pub default_home_id: String,
     pub db_path: String,
@@ -42,7 +43,7 @@ pub struct CloudAccountEntry {
 /// Shared async daemon handle implementing [`AsyncIpcHandler`].
 pub struct RealDaemon {
     pub core: Mutex<DaemonCore>,
-    pub secret_store: Arc<OsSecretStore>,
+    pub secret_store: Arc<dyn SecretStore>,
     pub lan_pool: lan::LanPool,
 }
 
@@ -57,7 +58,7 @@ impl RealDaemon {
     }
 
     /// Open or initialize the controller database at `db_path` with the given secret store.
-    pub fn open_at(db_path: &Path, secret_store: Arc<OsSecretStore>) -> Result<Self, String> {
+    pub fn open_at(db_path: &Path, secret_store: Arc<dyn SecretStore>) -> Result<Self, String> {
         prepare_private_db_file(db_path)
             .map_err(|e| format!("failed to prepare database {}: {e}", db_path.display()))?;
         let mut conn = Connection::open(db_path)
@@ -92,6 +93,7 @@ impl RealDaemon {
         match req.op.as_str() {
             "discover" | "device.discover" => self.op_discover(req).await,
             "device.probe" => self.op_probe(req).await,
+            "status" => self.op_status(req).await,
             "channel.set" => self.op_channel_set(req).await,
             "group.set" => self.op_group_set(req).await,
             "device.key_rotate" | "device.update_host" | "device.remove_confirm" => {
@@ -129,7 +131,7 @@ impl RealDaemon {
                     );
                 };
                 match req.op.as_str() {
-                    "ui.snapshot" | "status" => ops_core::ui_snapshot(&core, req),
+                    "ui.snapshot" => ops_core::ui_snapshot(&core, req),
                     "home.create" => ops_core::home_create(&mut core, req),
                     "home.rename" => ops_core::home_rename(&mut core, req),
                     "prefs.save" => ops_core::prefs_save(&mut core, req),
@@ -176,251 +178,6 @@ impl RealDaemon {
             }
         }
     }
-
-    async fn op_discover(&self, req: &IpcRequest) -> Value {
-        let secs = req
-            .payload
-            .as_ref()
-            .and_then(|p| p.get("seconds"))
-            .and_then(Value::as_u64)
-            .unwrap_or(5);
-        match lan::discover_units(secs).await {
-            Ok(units) => {
-                let items: Vec<Value> = units
-                    .into_iter()
-                    .map(|u| {
-                        json!({
-                            "masked_vendor_id": u.masked_vendor_id,
-                            "masked_product_id": u.masked_product_id,
-                            "addr": u.addr,
-                            "protocol": u.protocol,
-                        })
-                    })
-                    .collect();
-                ok_frame(&req.id, json!({ "devices": items }))
-            }
-            Err(err) => error_frame(Some(&req.id), ErrorCode::Offline, err),
-        }
-    }
-
-    async fn op_probe(&self, req: &IpcRequest) -> Value {
-        let Some(home_id) = req.home.as_deref() else {
-            return error_frame(Some(&req.id), ErrorCode::InvalidValue, "home is required");
-        };
-        let Some(dev_id) = req
-            .device
-            .as_deref()
-            .or_else(|| req.payload.as_ref()?.get("device_id")?.as_str())
-        else {
-            return error_frame(
-                Some(&req.id),
-                ErrorCode::InvalidValue,
-                "device_id is required",
-            );
-        };
-        let lookup = {
-            let Ok(core) = self.core.lock() else {
-                return error_frame(Some(&req.id), ErrorCode::InternalError, "lock poisoned");
-            };
-            ops_core::lookup_device_conn(&core, home_id, dev_id)
-        };
-        let (vendor_id, addr, proto, key_ref) = match lookup {
-            Ok(tuple) => tuple,
-            Err(frame) => return error_with_id(&req.id, frame),
-        };
-        let Some(key_ref) = key_ref else {
-            return error_frame(
-                Some(&req.id),
-                ErrorCode::Forbidden,
-                "device has no stored keyring reference",
-            );
-        };
-        let local_key = match tuya_storage::SecretStore::get(
-            self.secret_store.as_ref(),
-            &tuya_storage::SecretRef::from_stored(&key_ref),
-        ) {
-            Ok(Some(k)) => k.transport_bytes(),
-            Ok(None) => {
-                return error_frame(
-                    Some(&req.id),
-                    ErrorCode::Forbidden,
-                    "credential missing from OS keyring",
-                );
-            }
-            Err(err) => {
-                return error_frame(
-                    Some(&req.id),
-                    ErrorCode::Forbidden,
-                    format!("keyring unavailable: {err:?}"),
-                );
-            }
-        };
-        let device_key = format!("{home_id}:{dev_id}");
-        match lan::probe_device_dps(
-            &self.lan_pool,
-            lan::LanEndpoint {
-                device_key: &device_key,
-                vendor_id: &vendor_id,
-                addr: &addr,
-                protocol: proto.as_deref(),
-                local_key: &local_key,
-            },
-        )
-        .await
-        {
-            Ok(dps) => {
-                let Ok(mut core) = self.core.lock() else {
-                    return error_frame(Some(&req.id), ErrorCode::InternalError, "lock poisoned");
-                };
-                ops_core::record_probed_dps(&mut core, &req.id, home_id, dev_id, &dps)
-            }
-            Err(err) => error_frame(Some(&req.id), ErrorCode::Offline, err),
-        }
-    }
-
-    async fn op_channel_set(&self, req: &IpcRequest) -> Value {
-        let Some(home_id) = req.home.as_deref() else {
-            return error_frame(Some(&req.id), ErrorCode::InvalidValue, "home is required");
-        };
-        let Some(ch_id) = req.channel.as_deref() else {
-            return error_frame(
-                Some(&req.id),
-                ErrorCode::InvalidValue,
-                "channel is required",
-            );
-        };
-        let Some(desired) = req.value else {
-            return error_frame(
-                Some(&req.id),
-                ErrorCode::InvalidValue,
-                "boolean value is required",
-            );
-        };
-        let prep = {
-            let Ok(core) = self.core.lock() else {
-                return error_frame(Some(&req.id), ErrorCode::InternalError, "lock poisoned");
-            };
-            ops_core::prepare_channel_write(&core, home_id, ch_id, req.expected_revision)
-        };
-        let target = match prep {
-            Ok(t) => t,
-            Err((code, msg)) => return error_frame(Some(&req.id), code, msg),
-        };
-        let key = match tuya_storage::SecretStore::get(
-            self.secret_store.as_ref(),
-            &tuya_storage::SecretRef::from_stored(&target.key_ref),
-        ) {
-            Ok(Some(k)) => k.transport_bytes(),
-            Ok(None) => {
-                return error_frame(
-                    Some(&req.id),
-                    ErrorCode::Forbidden,
-                    "credential missing from OS keyring",
-                );
-            }
-            Err(err) => {
-                return error_frame(
-                    Some(&req.id),
-                    ErrorCode::Forbidden,
-                    format!("keyring locked or unavailable: {err:?}"),
-                );
-            }
-        };
-        let device_key = format!("{home_id}:{}", target.device_id);
-        let confirmed = lan::write_and_confirm_bool(
-            &self.lan_pool,
-            lan::LanEndpoint {
-                device_key: &device_key,
-                vendor_id: &target.vendor_id,
-                addr: &target.addr,
-                protocol: target.protocol.as_deref(),
-                local_key: &key,
-            },
-            target.lan_dp,
-            desired,
-        )
-        .await;
-        let Ok(mut core) = self.core.lock() else {
-            return error_frame(Some(&req.id), ErrorCode::InternalError, "lock poisoned");
-        };
-        ops_core::finish_channel_write(&mut core, req, home_id, ch_id, desired, confirmed)
-    }
-
-    async fn op_group_set(&self, req: &IpcRequest) -> Value {
-        let Some(home_id) = req.home.as_deref() else {
-            return error_frame(Some(&req.id), ErrorCode::InvalidValue, "home is required");
-        };
-        let Some(group_id) = req.group.as_deref() else {
-            return error_frame(Some(&req.id), ErrorCode::InvalidValue, "group is required");
-        };
-        let Some(desired) = req.value else {
-            return error_frame(
-                Some(&req.id),
-                ErrorCode::InvalidValue,
-                "boolean value is required",
-            );
-        };
-        let channels = {
-            let Ok(core) = self.core.lock() else {
-                return error_frame(Some(&req.id), ErrorCode::InternalError, "lock poisoned");
-            };
-            let Ok(h) = tuya_domain::HomeId::new(home_id.to_owned()) else {
-                return error_frame(Some(&req.id), ErrorCode::InvalidValue, "invalid home id");
-            };
-            match tuya_storage::list_group_channels(&core.conn, &h, group_id) {
-                Ok(list) => list,
-                Err(e) => return error_frame(Some(&req.id), ErrorCode::NotFound, e.to_string()),
-            }
-        };
-        let mut confirmed = Vec::new();
-        let mut unavailable = Vec::new();
-        let mut failed = Vec::new();
-        let mut unknown = Vec::new();
-        for (idx, ch) in channels.into_iter().enumerate() {
-            let child = IpcRequest {
-                v: PROTOCOL_VERSION,
-                id: format!("{}_{idx}", req.id),
-                op: "channel.set".to_owned(),
-                home: Some(home_id.to_owned()),
-                device: None,
-                channel: Some(ch.as_str().to_owned()),
-                group: None,
-                value: Some(desired),
-                expected_revision: None,
-                since_cursor: None,
-                instance_id: None,
-                payload: None,
-            };
-            let res = self.op_channel_set(&child).await;
-            let status = res
-                .get("status")
-                .and_then(Value::as_str)
-                .unwrap_or("failed");
-            let entry = json!({
-                "channel_id": ch.as_str(),
-                "status": status,
-                "detail": res.get("message").and_then(Value::as_str).unwrap_or("ok"),
-            });
-            match status {
-                "confirmed" => confirmed.push(entry),
-                "unknown" => unknown.push(entry),
-                _ if res.get("code").and_then(Value::as_str) == Some("offline") => {
-                    unavailable.push(entry);
-                }
-                _ => failed.push(entry),
-            }
-        }
-        ok_frame(
-            &req.id,
-            json!({
-                "group": group_id,
-                "confirmed": confirmed,
-                "unavailable": unavailable,
-                "failed": failed,
-                "unknown": unknown,
-            }),
-        )
-    }
 }
 
 impl AsyncIpcHandler for RealDaemon {
@@ -462,7 +219,7 @@ pub fn compiled_features() -> Vec<&'static str> {
     out
 }
 
-fn error_with_id(id: &str, (code, msg): (ErrorCode, String)) -> Value {
+pub(crate) fn error_with_id(id: &str, (code, msg): (ErrorCode, String)) -> Value {
     error_frame(Some(id), code, msg)
 }
 

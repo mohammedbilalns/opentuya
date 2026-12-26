@@ -1,11 +1,10 @@
 //! Core IPC handlers: snapshot, homes, rooms, devices, import, verify, groups, and profiles.
 
 use crate::backend::{DaemonCore, compiled_features, now_ms, ok_frame};
-use crate::lan::ObservedDp;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::params;
 use serde_json::{Value, json};
 use tuya_domain::trace::mask_identifier;
-use tuya_domain::{ChannelId, DeviceId, DisplayName, HomeId, PropertyValue, UserId};
+use tuya_domain::{ChannelId, DeviceId, DisplayName, HomeId, UserId};
 use tuya_ipc::{ErrorCode, IpcRequest, error_frame};
 use tuya_profiles::inspect_profile;
 use tuya_storage::{
@@ -15,15 +14,6 @@ use tuya_storage::{
     replace_device_key, save_user_preferences, set_channel_cloud_verified,
     set_channel_lan_verified, set_favourite, suggest_group_channels,
 };
-
-pub struct WriteTarget {
-    pub device_id: String,
-    pub vendor_id: String,
-    pub addr: String,
-    pub protocol: Option<String>,
-    pub key_ref: String,
-    pub lan_dp: u16,
-}
 
 fn str_field<'a>(req: &'a IpcRequest, key: &str) -> Option<&'a str> {
     req.payload.as_ref()?.get(key)?.as_str()
@@ -41,19 +31,7 @@ fn parse_home(req: &IpcRequest, fallback: &str) -> Result<HomeId, (ErrorCode, St
 pub fn ui_snapshot(core: &DaemonCore, req: &IpcRequest) -> Value {
     let now = now_ms();
     let homes = query_homes(core);
-    let selected = req
-        .home
-        .as_deref()
-        .or_else(|| str_field(req, "home_id"))
-        .map(str::to_owned)
-        .filter(|id| homes.iter().any(|h| h["id"].as_str() == Some(id.as_str())))
-        .or_else(|| {
-            homes
-                .first()
-                .and_then(|h| h["id"].as_str())
-                .map(str::to_owned)
-        })
-        .unwrap_or_else(|| core.default_home_id.clone());
+    let selected = select_home_from(&core.default_home_id, req, &homes);
 
     let rooms = query_rooms(core, &selected);
     let devices = query_devices(core, &selected);
@@ -102,6 +80,25 @@ pub fn ui_snapshot(core: &DaemonCore, req: &IpcRequest) -> Value {
             "cloud_accounts": cloud_accounts,
         }),
     )
+}
+
+pub(crate) fn selected_home_id(core: &DaemonCore, req: &IpcRequest) -> String {
+    select_home_from(&core.default_home_id, req, &query_homes(core))
+}
+
+fn select_home_from(default_home_id: &str, req: &IpcRequest, homes: &[Value]) -> String {
+    req.home
+        .as_deref()
+        .or_else(|| str_field(req, "home_id"))
+        .map(str::to_owned)
+        .filter(|id| homes.iter().any(|h| h["id"].as_str() == Some(id.as_str())))
+        .or_else(|| {
+            homes
+                .first()
+                .and_then(|h| h["id"].as_str())
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| default_home_id.to_owned())
 }
 
 pub fn home_create(core: &mut DaemonCore, req: &IpcRequest) -> Value {
@@ -627,176 +624,6 @@ pub fn profile_inspect(req: &IpcRequest) -> Value {
         ),
         Err(e) => error_frame(Some(&req.id), ErrorCode::InvalidValue, e.to_string()),
     }
-}
-
-pub type DeviceConnInfo = (String, String, Option<String>, Option<String>);
-
-pub fn lookup_device_conn(
-    core: &DaemonCore,
-    home_id: &str,
-    dev_id: &str,
-) -> Result<DeviceConnInfo, (ErrorCode, String)> {
-    core.conn
-        .query_row(
-            "SELECT vendor_id, host_hint, protocol, key_ref FROM devices WHERE home_id = ?1 AND id = ?2;",
-            params![home_id, dev_id],
-            |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<String>>(3)?)),
-        )
-        .optional()
-        .map_err(|e| (ErrorCode::InternalError, e.to_string()))?
-        .ok_or_else(|| (ErrorCode::NotFound, "device not found".to_owned()))
-        .and_then(|(vid, host, proto, kref)| {
-            let addr = host.filter(|s| !s.trim().is_empty()).ok_or_else(|| {
-                (ErrorCode::Offline, "device has no IP host hint; set it before probing".to_owned())
-            })?;
-            Ok((vid, addr, proto, kref))
-        })
-}
-
-pub fn record_probed_dps(
-    core: &mut DaemonCore,
-    req_id: &str,
-    home_id: &str,
-    dev_id: &str,
-    dps: &[ObservedDp],
-) -> Value {
-    let ts = now_ms();
-    let _ = core.conn.execute(
-        "UPDATE devices SET last_seen_ms = ?1 WHERE home_id = ?2 AND id = ?3;",
-        params![ts, home_id, dev_id],
-    );
-    let mut recorded = Vec::new();
-    for item in dps {
-        let ch_id = format!("{dev_id}_dp{}", item.dp);
-        let name = format!("DP {}", item.dp);
-        let _ = core.conn.execute(
-            "INSERT OR IGNORE INTO channels (home_id, id, device_id, name, kind, lan_dp, lan_verified, cloud_verified)
-             VALUES (?1, ?2, ?3, ?4, 'unknown', ?5, 0, 0);",
-            params![home_id, ch_id, dev_id, name, i64::from(item.dp)],
-        );
-        let val_json = serde_json::to_string(&item.value).unwrap_or_else(|_| "null".to_owned());
-        let actual_id: Option<String> = core
-            .conn
-            .query_row(
-                "SELECT id FROM channels WHERE home_id = ?1 AND device_id = ?2 AND lan_dp = ?3;",
-                params![home_id, dev_id, i64::from(item.dp)],
-                |r| r.get(0),
-            )
-            .optional()
-            .ok()
-            .flatten();
-        if let Some(cid) = actual_id {
-            let _ = core.conn.execute(
-                "INSERT INTO observations (home_id, channel_id, value_json, source, revision, observed_ms)
-                 VALUES (?1, ?2, ?3, 'lan', 1, ?4)
-                 ON CONFLICT(home_id, channel_id) DO UPDATE SET
-                   value_json = excluded.value_json, source = 'lan',
-                   revision = observations.revision + 1, observed_ms = excluded.observed_ms;",
-                params![home_id, cid, val_json, ts],
-            );
-            recorded.push(json!({ "channel_id": cid, "dp": item.dp, "value": item.value }));
-        }
-    }
-    ok_frame(
-        req_id,
-        json!({ "dps": recorded, "note": "new DPs remain read-only until owner verifies them" }),
-    )
-}
-
-pub fn prepare_channel_write(
-    core: &DaemonCore,
-    home_id: &str,
-    ch_id: &str,
-    expected_rev: Option<u64>,
-) -> Result<WriteTarget, (ErrorCode, String)> {
-    let row = core.conn.query_row(
-        "SELECT c.device_id, c.kind, c.lan_verified, c.lan_dp, d.vendor_id, d.host_hint, d.protocol, d.key_ref, o.revision
-         FROM channels AS c
-         JOIN devices AS d ON d.home_id = c.home_id AND d.id = c.device_id
-         LEFT JOIN observations AS o ON o.home_id = c.home_id AND o.channel_id = c.id
-         WHERE c.home_id = ?1 AND c.id = ?2;",
-        params![home_id, ch_id],
-        |r| Ok((
-            r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)? == 1, r.get::<_, Option<i64>>(3)?,
-            r.get::<_, String>(4)?, r.get::<_, Option<String>>(5)?, r.get::<_, Option<String>>(6)?,
-            r.get::<_, Option<String>>(7)?, r.get::<_, Option<i64>>(8)?,
-        )),
-    ).optional().map_err(|e| (ErrorCode::InternalError, e.to_string()))?
-     .ok_or_else(|| (ErrorCode::NotFound, "channel not found".to_owned()))?;
-    let (device_id, kind, verified, dp_opt, vendor_id, host_opt, protocol, key_opt, rev_opt) = row;
-    if kind != "switch" || !verified {
-        return Err((
-            ErrorCode::Unsupported,
-            "channel is unverified or read-only".to_owned(),
-        ));
-    }
-    if let (Some(exp), Some(actual)) = (expected_rev, rev_opt)
-        && exp != u64::try_from(actual).unwrap_or(0)
-    {
-        return Err((
-            ErrorCode::RevisionConflict,
-            format!("stale revision: expected {exp}, actual {actual}"),
-        ));
-    }
-    let dp = dp_opt
-        .and_then(|d| u16::try_from(d).ok())
-        .ok_or_else(|| (ErrorCode::Unsupported, "missing LAN DP".to_owned()))?;
-    let addr = host_opt
-        .filter(|s| !s.trim().is_empty())
-        .ok_or_else(|| (ErrorCode::Offline, "device missing IP host hint".to_owned()))?;
-    let key_ref = key_opt.ok_or_else(|| {
-        (
-            ErrorCode::Forbidden,
-            "device missing keyring reference".to_owned(),
-        )
-    })?;
-    Ok(WriteTarget {
-        device_id,
-        vendor_id,
-        addr,
-        protocol,
-        key_ref,
-        lan_dp: dp,
-    })
-}
-
-pub fn finish_channel_write(
-    core: &mut DaemonCore,
-    req: &IpcRequest,
-    home_id: &str,
-    ch_id: &str,
-    desired: bool,
-    result: Result<bool, String>,
-) -> Value {
-    let ts = now_ms();
-    let desired_json =
-        serde_json::to_string(&PropertyValue::Bool(desired)).unwrap_or_else(|_| "false".to_owned());
-    let (status, msg) = match result {
-        Ok(true) => {
-            let _ = core.conn.execute(
-                "INSERT INTO observations (home_id, channel_id, value_json, source, revision, observed_ms)
-                 VALUES (?1, ?2, ?3, 'lan', 1, ?4)
-                 ON CONFLICT(home_id, channel_id) DO UPDATE SET
-                   value_json = excluded.value_json, source = 'lan',
-                   revision = observations.revision + 1, observed_ms = excluded.observed_ms;",
-                params![home_id, ch_id, desired_json, ts],
-            );
-            ("confirmed", "matching report confirmed".to_owned())
-        }
-        Ok(false) => ("unknown", "write sent; confirmation timed out".to_owned()),
-        Err(e) => ("unknown", e),
-    };
-    let _ = core.conn.execute(
-        "INSERT OR REPLACE INTO commands (home_id, actor_id, request_id, channel_id, desired_json, status, created_ms, finished_ms)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7);",
-        params![home_id, core.owner_id, req.id, ch_id, desired_json, status, ts],
-    );
-    let _ = core.conn.execute(
-        "INSERT INTO audit_events (home_id, actor_id, action, target_id, outcome, created_ms)
-         VALUES (?1, ?2, 'channel.set', ?3, ?4, ?5);",
-        params![home_id, core.owner_id, ch_id, status, ts],
-    );
-    json!({ "v": 1, "event": "ok", "id": req.id, "status": status, "message": msg })
 }
 
 fn query_homes(core: &DaemonCore) -> Vec<Value> {

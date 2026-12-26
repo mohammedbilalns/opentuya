@@ -124,7 +124,7 @@ impl From<SecretStoreError> for StorageError {
 }
 
 /// Substitution boundary for OS credential storage (Secret Service or test fake).
-pub trait SecretStore {
+pub trait SecretStore: Send + Sync {
     fn state(&self) -> KeyringState;
     fn put(&self, key_ref: &SecretRef, secret: &LocalKey) -> Result<(), SecretStoreError>;
     fn get(&self, key_ref: &SecretRef) -> Result<Option<LocalKey>, SecretStoreError>;

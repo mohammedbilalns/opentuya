@@ -27,3 +27,7 @@ tuya-ipc = { path = "../../crates/ipc" }
 tuya-profiles = { path = "../../crates/profiles" }
 tuya-sharing = { path = "../../crates/sharing", optional = true }
 tuya-storage = { path = "../../crates/storage" }
+
+[dev-dependencies]
+rustuya-core = "0.4.8-rc.1"
+tokio = { version = "1", features = ["net", "io-util"] }

@@ -2,7 +2,7 @@
 
 use crate::gui_automation::build_automation_page;
 use crate::gui_devices::build_devices_page;
-use crate::gui_helpers::{UiCtx, VoidCallback, s};
+use crate::gui_helpers::{UiCtx, VoidCallback, s, spawn_ipc};
 use crate::gui_home::build_home_page;
 use crate::gui_settings::build_settings_page;
 use crate::gui_shell::{
@@ -207,7 +207,24 @@ pub(crate) fn build_main_window(app: &adw::Application, client: DesktopIpcClient
         *syncing_r.borrow_mut() = false;
     };
 
-    *refresh_cb.borrow_mut() = Box::new(do_refresh);
+    let snapshot_refresh: VoidCallback = Rc::new(RefCell::new(Box::new(do_refresh)));
+    let refresh_snapshot = Rc::clone(&snapshot_refresh);
+    let refresh_client = client.clone();
+    let refresh_home = Rc::clone(&selected_home);
+    *refresh_cb.borrow_mut() = Box::new(move || {
+        let refresh_after_status = Rc::clone(&refresh_snapshot);
+        spawn_ipc(
+            refresh_client.clone(),
+            "status",
+            refresh_home.borrow().clone(),
+            None,
+            None,
+            None,
+            None,
+            None,
+            move |_| (refresh_after_status.borrow())(),
+        );
+    });
 
     let cb_retry = Rc::clone(&refresh_cb);
     retry_btn.connect_clicked(move |_| (cb_retry.borrow())());
@@ -233,6 +250,7 @@ pub(crate) fn build_main_window(app: &adw::Application, client: DesktopIpcClient
         glib::Propagation::Proceed
     });
 
+    (snapshot_refresh.borrow())();
     (refresh_cb.borrow())();
     window.present();
 }

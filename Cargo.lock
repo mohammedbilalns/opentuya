@@ -3489,6 +3489,7 @@ version = "0.1.0"
 dependencies = [
  "rusqlite",
  "rustuya",
+ "rustuya-core",
  "serde_json",
  "tokio",
  "tuya-automation",
