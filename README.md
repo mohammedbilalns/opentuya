@@ -141,7 +141,33 @@ cargo check --target aarch64-unknown-linux-gnu -p tuyad --no-default-features
 
 ## Installation
 
-Choose one of the three methods below after cloning and building.
+### Quick install (universal Linux script, includes GTK4 desktop app + deps)
+
+[scripts/install.sh](scripts/install.sh) auto-detects `pacman` (Arch/Manjaro/EndeavourOS), `apt-get` (Debian/Ubuntu/Mint/Pop!_OS), `dnf` (Fedora/RHEL), `zypper` (openSUSE), `apk` (Alpine, best-effort musl), or `xbps-install` (Void), installs build + GTK4/Libadwaita/`libsecret` dependencies, ensures Rust `1.95.0`, builds the release binaries including `tuya-desktop --features gtk`, and installs binaries, desktop entry, icon, systemd user units, and bash completion.
+
+```sh
+# User-local install under ~/.local (recommended, no root needed for binaries)
+./scripts/install.sh
+
+# System-wide install under /usr
+./scripts/install.sh --system
+
+# Headless/non-GTK install, custom prefix, or skip distro packages
+./scripts/install.sh --no-gtk
+./scripts/install.sh --prefix /opt/opentuya --skip-deps
+./scripts/install.sh --install-rustup   # non-interactive rustup setup if missing
+```
+
+To remove the installed files while keeping household data and OS keyring credentials intact, run [scripts/uninstall.sh](scripts/uninstall.sh):
+
+```sh
+./scripts/uninstall.sh            # user-local install
+./scripts/uninstall.sh --system   # system-wide /usr install
+```
+
+### Manual installation options
+
+Choose one of the three methods below after cloning and building manually.
 
 ### Option A: System-wide manual install (`/usr/bin`, matches `PKGBUILD`)
 
@@ -366,4 +392,4 @@ See [docs/operations.md](docs/operations.md) for the full procedure. Summary:
 - **Backup:** Use `tuya_storage::backup_database` (`VACUUM INTO`, mode `0600`).
 - **Restore:** Use `tuya_storage::restore_database` into a clean directory; it verifies integrity and foreign keys, revokes active sessions and unused invitations, marks pending commands `unknown`, and marks observations stale.
 - **Upgrade:** Stop `tuyad.service`, take a backup, install the new binaries, and restart. Failed forward migrations roll back atomically and newer schema versions are refused.
-- **Uninstall:** Remove the installed binaries/units (or `sudo pacman -R opentuya`). Household data under `~/.local/share/tuyad`, `~/.config/tuyad`, and OS keyring entries are preserved unless you delete them explicitly.
+- **Uninstall:** Run `./scripts/uninstall.sh` (or `./scripts/uninstall.sh --system`, or `sudo pacman -R opentuya`). Household data under `~/.local/share/tuyad`, `~/.config/tuyad`, and OS keyring entries are preserved unless you delete them explicitly.

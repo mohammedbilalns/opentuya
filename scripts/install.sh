@@ -1,0 +1,232 @@
+#!/usr/bin/env bash
+# Universal Linux installer for OpenTuya (daemon, CLI, probe, tray, and GTK4 desktop app).
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REQUIRED_RUST="1.95.0"
+
+MODE="user"
+PREFIX="${HOME}/.local"
+WITH_GTK=1
+SKIP_DEPS=0
+INSTALL_RUSTUP=0
+PREFIX_EXPLICIT=0
+
+usage() {
+  cat <<'EOF'
+usage: ./scripts/install.sh [options]
+
+Installs system build/GUI dependencies (auto-detected across Linux distros),
+builds OpenTuya in release mode (including tuya-desktop with GTK4/Libadwaita),
+and installs binaries, desktop entry, icon, systemd user units, and completions.
+
+options:
+  --system           Install system-wide under /usr (uses sudo if not root)
+  --prefix DIR       Custom install prefix (default: ~/.local, or /usr with --system)
+  --no-gtk           Build tuya-desktop without GTK4/Libadwaita dependencies
+  --skip-deps        Skip distro package installation
+  --install-rustup   Automatically run the official rustup installer if rustup is missing
+  -h, --help         Show this help message
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --system)
+      MODE="system"
+      [[ $PREFIX_EXPLICIT -eq 0 ]] && PREFIX="/usr"
+      ;;
+    --prefix)
+      [[ $# -ge 2 ]] || { echo "error: --prefix requires a directory" >&2; exit 2; }
+      PREFIX="$2"
+      PREFIX_EXPLICIT=1
+      shift
+      ;;
+    --no-gtk) WITH_GTK=0 ;;
+    --skip-deps) SKIP_DEPS=1 ;;
+    --install-rustup) INSTALL_RUSTUP=1 ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "error: unknown option '$1'" >&2
+      usage >&2
+      exit 2
+      ;;
+  esac
+  shift
+done
+
+run_priv() {
+  if [[ "$(id -u)" -eq 0 ]]; then
+    "$@"
+  elif command -v sudo >/dev/null 2>&1; then
+    sudo "$@"
+  else
+    echo "error: root privileges required for: $*" >&2
+    echo "       install sudo or re-run as root" >&2
+    exit 1
+  fi
+}
+
+install_distro_deps() {
+  if command -v pacman >/dev/null 2>&1; then
+    local pkgs=(base-devel git pkgconf curl)
+    [[ $WITH_GTK -eq 1 ]] && pkgs+=(gtk4 libadwaita libsecret)
+    echo "==> Installing Arch packages: ${pkgs[*]}"
+    run_priv pacman -S --needed --noconfirm "${pkgs[@]}"
+  elif command -v apt-get >/dev/null 2>&1; then
+    local pkgs=(build-essential git pkg-config curl)
+    [[ $WITH_GTK -eq 1 ]] && pkgs+=(libgtk-4-dev libadwaita-1-dev libsecret-1-0)
+    echo "==> Installing Debian/Ubuntu packages: ${pkgs[*]}"
+    run_priv apt-get update
+    run_priv apt-get install -y "${pkgs[@]}"
+  elif command -v dnf >/dev/null 2>&1; then
+    local pkgs=(gcc gcc-c++ make git pkgconf-pkg-config curl)
+    [[ $WITH_GTK -eq 1 ]] && pkgs+=(gtk4-devel libadwaita-devel libsecret)
+    echo "==> Installing Fedora/RHEL packages: ${pkgs[*]}"
+    run_priv dnf install -y "${pkgs[@]}"
+  elif command -v zypper >/dev/null 2>&1; then
+    local pkgs=(gcc gcc-c++ make git pkg-config curl)
+    [[ $WITH_GTK -eq 1 ]] && pkgs+=(gtk4-devel libadwaita-devel libsecret-1-0)
+    echo "==> Installing openSUSE packages: ${pkgs[*]}"
+    run_priv zypper install -y "${pkgs[@]}"
+  elif command -v apk >/dev/null 2>&1; then
+    local pkgs=(build-base git pkgconf curl)
+    [[ $WITH_GTK -eq 1 ]] && pkgs+=(gtk4.0-dev libadwaita-dev libsecret)
+    echo "==> Installing Alpine packages: ${pkgs[*]}"
+    echo "    note: glibc Linux targets are primary; musl builds are best-effort"
+    run_priv apk add "${pkgs[@]}"
+  elif command -v xbps-install >/dev/null 2>&1; then
+    local pkgs=(base-devel git pkg-config curl)
+    [[ $WITH_GTK -eq 1 ]] && pkgs+=(gtk4-devel libadwaita-devel libsecret)
+    echo "==> Installing Void Linux packages: ${pkgs[*]}"
+    run_priv xbps-install -Sy "${pkgs[@]}"
+  else
+    echo "warning: no supported package manager detected (pacman/apt/dnf/zypper/apk/xbps)." >&2
+    echo "         Install a C compiler, git, pkg-config, and (for GUI) GTK4 + Libadwaita dev packages manually," >&2
+    echo "         then re-run with --skip-deps." >&2
+    exit 1
+  fi
+}
+
+ensure_rust() {
+  if ! command -v rustup >/dev/null 2>&1; then
+    if [[ $INSTALL_RUSTUP -eq 1 ]]; then
+      echo "==> Installing rustup"
+      curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain "${REQUIRED_RUST}" --profile minimal
+      # shellcheck disable=SC1091
+      [[ -f "${HOME}/.cargo/env" ]] && source "${HOME}/.cargo/env"
+    elif [[ -t 0 ]]; then
+      read -r -p "rustup is missing. Download and install from https://sh.rustup.rs? [y/N] " reply
+      if [[ "$reply" =~ ^[Yy]$ ]]; then
+        curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain "${REQUIRED_RUST}" --profile minimal
+        # shellcheck disable=SC1091
+        [[ -f "${HOME}/.cargo/env" ]] && source "${HOME}/.cargo/env"
+      else
+        echo "error: rustup is required (or re-run with --install-rustup)" >&2
+        exit 1
+      fi
+    else
+      echo "error: rustup is not installed." >&2
+      echo "       Install via your distro or re-run with --install-rustup." >&2
+      exit 1
+    fi
+  fi
+
+  echo "==> Ensuring Rust ${REQUIRED_RUST} toolchain"
+  rustup toolchain install "${REQUIRED_RUST}" --component rustfmt,clippy --profile minimal
+}
+
+install_file() {
+  local mode="$1" src="$2" dst="$3"
+  if [[ "$MODE" == "system" ]]; then
+    run_priv install -Dm"${mode}" "$src" "$dst"
+  else
+    install -Dm"${mode}" "$src" "$dst"
+  fi
+}
+
+install_rewritten() {
+  local src="$1" dst="$2" bin_repl="$3"
+  local tmp
+  tmp="$(mktemp)"
+  sed "s|/usr/bin/|${bin_repl}|g" "$src" > "$tmp"
+  install_file 644 "$tmp" "$dst"
+  rm -f "$tmp"
+}
+
+if [[ "$MODE" == "system" && "$PREFIX" == "${HOME}/.local" ]]; then
+  PREFIX="/usr"
+fi
+
+if [[ $SKIP_DEPS -eq 0 ]]; then
+  install_distro_deps
+fi
+ensure_rust
+
+echo "==> Building OpenTuya workspace in release mode"
+(
+  cd "$REPO_ROOT"
+  cargo build --locked --workspace --release
+  if [[ $WITH_GTK -eq 1 ]]; then
+    echo "==> Building tuya-desktop with GTK4/Libadwaita"
+    cargo build --locked -p tuya-desktop --features gtk --release
+  fi
+)
+
+BIN_DIR="${PREFIX}/bin"
+if [[ "$MODE" == "system" ]]; then
+  UNIT_DIR="${PREFIX}/lib/systemd/user"
+  APP_DIR="${PREFIX}/share/applications"
+  ICON_DIR="${PREFIX}/share/icons/hicolor/scalable/apps"
+  COMP_DIR="${PREFIX}/share/bash-completion/completions"
+  UNIT_BIN_REPL="${BIN_DIR}/"
+  DESKTOP_BIN_REPL="${BIN_DIR}/"
+else
+  UNIT_DIR="${XDG_CONFIG_HOME:-${HOME}/.config}/systemd/user"
+  APP_DIR="${XDG_DATA_HOME:-${HOME}/.local/share}/applications"
+  ICON_DIR="${XDG_DATA_HOME:-${HOME}/.local/share}/icons/hicolor/scalable/apps"
+  COMP_DIR="${XDG_DATA_HOME:-${HOME}/.local/share}/bash-completion/completions"
+  UNIT_BIN_REPL="${BIN_DIR}/"
+  DESKTOP_BIN_REPL="${BIN_DIR}/"
+fi
+
+echo "==> Installing binaries to ${BIN_DIR}"
+for bin in tuyad tuyactl tuya-tray tuya-desktop tuya-probe; do
+  install_file 755 "${REPO_ROOT}/target/release/${bin}" "${BIN_DIR}/${bin}"
+done
+
+install_rewritten "${REPO_ROOT}/packaging/systemd/tuyad.service" "${UNIT_DIR}/tuyad.service" "$UNIT_BIN_REPL"
+install_rewritten "${REPO_ROOT}/packaging/systemd/tuya-tray.service" "${UNIT_DIR}/tuya-tray.service" "$UNIT_BIN_REPL"
+install_rewritten "${REPO_ROOT}/packaging/desktop/dev.opentuya.Desktop.desktop" "${APP_DIR}/dev.opentuya.Desktop.desktop" "$DESKTOP_BIN_REPL"
+install_file 644 "${REPO_ROOT}/packaging/desktop/dev.opentuya.Desktop.svg" "${ICON_DIR}/dev.opentuya.Desktop.svg"
+install_file 644 "${REPO_ROOT}/packaging/completions/tuyactl.bash" "${COMP_DIR}/tuyactl"
+
+if command -v update-desktop-database >/dev/null 2>&1; then
+  if [[ "$MODE" == "system" ]]; then
+    run_priv update-desktop-database "$APP_DIR" >/dev/null 2>&1 || true
+  else
+    update-desktop-database "$APP_DIR" >/dev/null 2>&1 || true
+  fi
+fi
+
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+  local_icon_root="$(dirname "$(dirname "$ICON_DIR")")"
+  if [[ "$MODE" == "system" ]]; then
+    run_priv gtk-update-icon-cache -f -t "$local_icon_root" >/dev/null 2>&1 || true
+  else
+    gtk-update-icon-cache -f -t "$local_icon_root" >/dev/null 2>&1 || true
+  fi
+fi
+
+echo ""
+echo "OpenTuya installed to ${PREFIX} (GTK desktop: $([[ $WITH_GTK -eq 1 ]] && echo enabled || echo disabled))."
+if [[ ":$PATH:" != *":${BIN_DIR}:"* ]]; then
+  echo "note: add ${BIN_DIR} to your PATH to run tuyad, tuyactl, and tuya-desktop directly."
+fi
+echo "Next steps:"
+echo "  systemctl --user daemon-reload"
+echo "  ${BIN_DIR}/tuya-desktop"
+echo "  ${BIN_DIR}/tuyad --check"
