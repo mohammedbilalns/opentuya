@@ -8,6 +8,7 @@ pub mod import;
 pub mod paths;
 pub mod queries;
 pub mod removal;
+pub mod rooms;
 pub mod schema;
 pub mod secrets;
 pub mod verification;
@@ -37,6 +38,10 @@ pub use paths::{
 pub use queries::{AuthorizedChannel, list_authorized_channels};
 pub use removal::{
     AffectedGroup, RemovalPreview, RemovalResult, preview_device_removal, remove_device_local,
+};
+pub use rooms::{
+    RoomRecord, assign_channel_room_and_label, create_group, create_room, list_group_channels,
+    remove_room, rename_room, suggest_group_channels,
 };
 pub use schema::{
     BASELINE_SQL, BUSY_TIMEOUT_MS, MIGRATIONS, Migration, SCHEMA_VERSION, apply_migrations,

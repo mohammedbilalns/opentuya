@@ -111,14 +111,14 @@ Use this as the implementation tracker. Check a task only after its behavior is 
 
 ## 09 Rooms, groups and bulk actions
 
-- [ ] Create, rename and remove rooms without deleting physical devices or channels.
-- [ ] Assign two channels from one module to different rooms and save independent labels.
-- [ ] Create an explicit test group and separate household groups for selected lights and fans.
-- [ ] Exclude master controls and unknown properties from automatic group suggestions.
-- [ ] Resolve group membership once, remove duplicates and authorize every target before dispatch.
-- [ ] Reject a group containing a restricted channel before any physical action occurs.
-- [ ] Test an 18-channel group on fixtures. With one eight-node module offline, expect 10 confirmed and 8 unavailable when the other two succeed.
-- [ ] Display failed or uncertain channels separately. Retry only reviewed failures with fresh IDs.
+- [x] Create, rename and remove rooms without deleting physical devices or channels.
+- [x] Assign two channels from one module to different rooms and save independent labels.
+- [x] Create an explicit test group and separate household groups for selected lights and fans.
+- [x] Exclude master controls and unknown properties from automatic group suggestions.
+- [x] Resolve group membership once, remove duplicates and authorize every target before dispatch.
+- [x] Reject a group containing a restricted channel before any physical action occurs.
+- [x] Test an 18-channel group on fixtures. With one eight-node module offline, expect 10 confirmed and 8 unavailable when the other two succeed.
+- [x] Display failed or uncertain channels separately. Retry only reviewed failures with fresh IDs.
 - [ ] Validate individual controls on the installed modules. Run live group tests only on selected safe loads.
 
 **M1 exit** — Local operation survives a daemon restart and WAN loss. The CLI reports actual outcomes for every verified channel. Record the verified count out of 18.

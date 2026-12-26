@@ -8,7 +8,7 @@ Sanitized observations from section 03 of [todo.md](../todo.md#03-prove-the-azio
 |---|---:|---|---|---|
 | A | 8 | Not on current network | Pending | Pending |
 | B | 8 | Not on current network | Pending | Pending |
-| C | 2 | Discovered via LAN broadcast (`tuya-probe discover`) | `V3_5` | Verified locally (DPs 1 & 2, write+restore, Smart Life open, WAN off) |
+| C | 2 | Discovered via LAN broadcast (`tuya-probe discover`) | `V3_5` | Verified locally: 2/2 switches (`dp=1`, `dp=2`) write+restore, Smart Life open, WAN off |
 
 ## Unit C (`V3_5`, 2-node) sanitized observations
 
@@ -32,8 +32,10 @@ DP `13` (master control) was **not** present on this 2-node unit.
 
 - DPs 7, 8 (`integer`), and 14, 17, 18, 19, 47 (`string`) stayed unchanged across manual flips and remain read-only/unsupported as switch controls.
 - DP 1 explicit write (`true`) + `--restore` switched the physical load on and back off with fresh matching reports while Smart Life was open; DP 1/2 manual pushes continued arriving with no reported contention.
+- DP 2 explicit write (`true`) + `--restore` confirmed `[report] dp=2 type=bool value=true` and `[restore] dp=2 type=bool value=false`.
 - WAN-disconnected test (Wi-Fi LAN active) passed.
-- **M0 exit met on Unit C (2-node, `V3_5`)**. Units A and B (8-node) still need independent verification when on their network.
+- **Verified count so far: 2/18** (Unit C: `2/2`; Units A and B: `0/8` each, not yet on this network).
+- **M0 exit met on Unit C (2-node, `V3_5`)**. Units A and B (8-node) and the live safe-load group test remain pending.
 
 ## Next commands (read-only first)
 

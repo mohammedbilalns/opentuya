@@ -2,6 +2,7 @@
 
 pub mod command_types;
 pub mod engine;
+pub mod groups;
 pub mod manager;
 pub mod reconnect;
 
@@ -11,6 +12,10 @@ pub use command_types::{
     SubmitOutcome, WriteCommand,
 };
 pub use engine::{CommandEngine, EngineConfig};
+pub use groups::{
+    BulkChannelResult, BulkChannelStatus, BulkError, BulkExecutor, BulkReport,
+    build_reviewed_retry, dedupe_targets, execute_bulk_command, suggest_safe_group_targets,
+};
 pub use manager::{
     AddressUpdateOutcome, AuthError, DeviceAuthenticator, DeviceManager, DiscoveryHint,
     ManagerError, ModuleConnection, SharedDiscovery,
