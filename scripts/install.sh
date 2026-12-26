@@ -170,6 +170,8 @@ echo "==> Building OpenTuya workspace in release mode"
 (
   cd "$REPO_ROOT"
   cargo build --locked --workspace --release
+  echo "==> Building tuyad with sharing and cloud features"
+  cargo build --locked -p tuyad --features sharing,cloud --release
   if [[ $WITH_GTK -eq 1 ]]; then
     echo "==> Building tuya-desktop with GTK4/Libadwaita"
     cargo build --locked -p tuya-desktop --features gtk --release
@@ -228,5 +230,6 @@ if [[ ":$PATH:" != *":${BIN_DIR}:"* ]]; then
 fi
 echo "Next steps:"
 echo "  systemctl --user daemon-reload"
+echo "  systemctl --user enable --now tuyad.service"
 echo "  ${BIN_DIR}/tuya-desktop"
 echo "  ${BIN_DIR}/tuyad --check"

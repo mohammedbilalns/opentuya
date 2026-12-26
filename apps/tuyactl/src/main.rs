@@ -108,6 +108,7 @@ fn parse_cli(raw: impl IntoIterator<Item = String>) -> Result<ParseOutcome, Stri
         expected_revision: None,
         since_cursor: None,
         instance_id: None,
+        payload: None,
     };
     let mut watch_count: Option<usize> = None;
     let mut waybar = false;

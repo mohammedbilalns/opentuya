@@ -1,3 +1,9 @@
+mod backend;
+mod lan;
+mod ops_core;
+mod ops_extra;
+
+use backend::{RealDaemon, compiled_features};
 use std::env;
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -6,24 +12,14 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::watch;
 use tuya_domain::fixtures;
-use tuya_ipc::{IpcState, bind_private_socket, current_uid, default_socket_path, serve_listener};
-
-fn enabled_features() -> Vec<&'static str> {
-    let mut features = Vec::new();
-    if cfg!(feature = "desktop") {
-        features.push("desktop");
-    }
-    if cfg!(feature = "sharing") {
-        features.push("sharing");
-    }
-    if cfg!(feature = "cloud") {
-        features.push("cloud");
-    }
-    features
-}
+use tuya_ipc::{
+    IpcState, bind_private_socket, current_uid, default_socket_path, serve_handler_listener,
+    serve_listener,
+};
+use tuya_storage::OsSecretStore;
 
 fn feature_summary() -> String {
-    let features = enabled_features();
+    let features = compiled_features();
     if features.is_empty() {
         "none".to_owned()
     } else {
@@ -36,6 +32,36 @@ fn generate_instance_id() -> String {
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
     format!("inst_{}_{nanos}", std::process::id())
+}
+
+async fn serve_real(socket_path: PathBuf, db_path: Option<PathBuf>) -> Result<(), String> {
+    let daemon = match db_path {
+        Some(path) => RealDaemon::open_at(&path, Arc::new(OsSecretStore))?,
+        None => RealDaemon::open_xdg()?,
+    };
+    let uid = current_uid().map_err(|e| format!("failed to determine process UID: {e}"))?;
+    let listener = bind_private_socket(&socket_path)
+        .map_err(|e| format!("failed to bind socket {}: {e}", socket_path.display()))?;
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+
+    let _ = writeln!(
+        io::stderr().lock(),
+        "tuyad listening on {} (features: {})",
+        socket_path.display(),
+        feature_summary()
+    );
+
+    let server_task = tokio::spawn(serve_handler_listener(
+        listener,
+        Arc::new(daemon),
+        uid,
+        shutdown_rx,
+    ));
+    let _ = tokio::signal::ctrl_c().await;
+    let _ = shutdown_tx.send(true);
+    let _ = server_task.await;
+    let _ = std::fs::remove_file(&socket_path);
+    Ok(())
 }
 
 async fn serve_fixtures(socket_path: PathBuf) -> Result<(), String> {
@@ -62,8 +88,9 @@ async fn serve_fixtures(socket_path: PathBuf) -> Result<(), String> {
     Ok(())
 }
 
-fn parse_serve_socket(args: &[String]) -> Result<PathBuf, String> {
+fn parse_daemon_args(args: &[String]) -> Result<(PathBuf, Option<PathBuf>), String> {
     let mut socket: Option<PathBuf> = None;
+    let mut db: Option<PathBuf> = None;
     let mut idx = 0;
     while idx < args.len() {
         match args[idx].as_str() {
@@ -74,20 +101,28 @@ fn parse_serve_socket(args: &[String]) -> Result<PathBuf, String> {
                     .ok_or_else(|| "missing value for --socket".to_owned())?;
                 socket = Some(PathBuf::from(value));
             }
+            "--db" => {
+                idx += 1;
+                let value = args
+                    .get(idx)
+                    .ok_or_else(|| "missing value for --db".to_owned())?;
+                db = Some(PathBuf::from(value));
+            }
             other => return Err(format!("unknown argument {other:?}")),
         }
         idx += 1;
     }
-    match socket {
-        Some(path) => Ok(path),
-        None => default_socket_path().map_err(|e| format!("failed to resolve socket path: {e}")),
-    }
+    let resolved_socket = match socket {
+        Some(path) => path,
+        None => default_socket_path().map_err(|e| format!("failed to resolve socket path: {e}"))?,
+    };
+    Ok((resolved_socket, db))
 }
 
 fn run_sync(args: &[String]) -> ExitCode {
     let mut stdout = io::stdout().lock();
     let result = match args.get(1).map(String::as_str) {
-        None | Some("--version") => writeln!(
+        Some("--version") => writeln!(
             stdout,
             "tuyad {} (optional features: {})",
             env!("CARGO_PKG_VERSION"),
@@ -108,10 +143,11 @@ fn run_sync(args: &[String]) -> ExitCode {
         Some(other) => {
             let _ = writeln!(
                 io::stderr().lock(),
-                "unknown argument {other:?}; supported: --version, --check, --serve-fixtures [--socket PATH]"
+                "unknown argument {other:?}; supported: [--socket PATH] [--db PATH], --serve-fixtures [--socket PATH], --version, --check"
             );
             return ExitCode::from(2);
         }
+        None => return ExitCode::SUCCESS,
     };
     if result.is_err() {
         return ExitCode::from(1);
@@ -122,23 +158,42 @@ fn run_sync(args: &[String]) -> ExitCode {
 #[tokio::main]
 async fn main() -> ExitCode {
     let args: Vec<String> = env::args().collect();
-    if args.get(1).map(String::as_str) == Some("--serve-fixtures") {
-        let socket = match parse_serve_socket(&args[2..]) {
-            Ok(path) => path,
-            Err(err) => {
-                let _ = writeln!(io::stderr().lock(), "error: {err}");
-                return ExitCode::from(2);
+    match args.get(1).map(String::as_str) {
+        Some("--version") | Some("--check") => run_sync(&args),
+        Some("--serve-fixtures") => {
+            let (socket, _) = match parse_daemon_args(&args[2..]) {
+                Ok(pair) => pair,
+                Err(err) => {
+                    let _ = writeln!(io::stderr().lock(), "error: {err}");
+                    return ExitCode::from(2);
+                }
+            };
+            match serve_fixtures(socket).await {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(err) => {
+                    let _ = writeln!(io::stderr().lock(), "error: {err}");
+                    ExitCode::from(1)
+                }
             }
-        };
-        return match serve_fixtures(socket).await {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(err) => {
-                let _ = writeln!(io::stderr().lock(), "error: {err}");
-                ExitCode::from(1)
+        }
+        Some(other) if !matches!(other, "--socket" | "--db") => run_sync(&args),
+        _ => {
+            let (socket, db) = match parse_daemon_args(&args[1..]) {
+                Ok(pair) => pair,
+                Err(err) => {
+                    let _ = writeln!(io::stderr().lock(), "error: {err}");
+                    return ExitCode::from(2);
+                }
+            };
+            match serve_real(socket, db).await {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(err) => {
+                    let _ = writeln!(io::stderr().lock(), "error: {err}");
+                    ExitCode::from(1)
+                }
             }
-        };
+        }
     }
-    run_sync(&args)
 }
 
 #[cfg(test)]
@@ -147,7 +202,7 @@ mod tests {
 
     #[test]
     fn reports_compiled_optional_features() {
-        let features = enabled_features();
+        let features = compiled_features();
         assert_eq!(features.contains(&"desktop"), cfg!(feature = "desktop"));
         assert_eq!(features.contains(&"sharing"), cfg!(feature = "sharing"));
         assert_eq!(features.contains(&"cloud"), cfg!(feature = "cloud"));

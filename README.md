@@ -2,7 +2,7 @@
 
 Local-first Linux smart home controller workspace in safe Rust (`unsafe_code = "forbid"`).
 
-> **Current status:** See [docs/release-status.md](docs/release-status.md). All workspace crates compile and pass automated tests (`78 passed, 0 failed`), and the 2-node Aziot `V3_5` module (Unit C) is locally verified via `tuya-probe` (`2/2` switches, `2/18` overall). `tuyad --serve-fixtures` currently runs against the built-in fake adapter; 8-node Units A/B, live cloud/QR sync, and native Smart Life sharing remain disabled/pending.
+> **Current status:** See [docs/release-status.md](docs/release-status.md). `tuyad` now runs the real SQLite-backed controller daemon (`~/.local/share/tuyad/tuyad.db`, OS keyring, Rustuya LAN discovery/probe/control, automation, sharing, optional cloud), and `tuya-desktop --features gtk` connects live to `tuyad` with **no demo/synthetic data** in the UI. All automated checks pass; 8-node Units A/B, live cloud/QR sync, and native Smart Life sharing remain pending/disabled.
 
 ## Documentation
 
@@ -143,7 +143,7 @@ cargo check --target aarch64-unknown-linux-gnu -p tuyad --no-default-features
 
 ### Quick install (universal Linux script, includes GTK4 desktop app + deps)
 
-[scripts/install.sh](scripts/install.sh) auto-detects `pacman` (Arch/Manjaro/EndeavourOS), `apt-get` (Debian/Ubuntu/Mint/Pop!_OS), `dnf` (Fedora/RHEL), `zypper` (openSUSE), `apk` (Alpine, best-effort musl), or `xbps-install` (Void), installs build + GTK4/Libadwaita/`libsecret` dependencies, ensures Rust `1.95.0`, builds the release binaries including `tuya-desktop --features gtk`, and installs binaries, desktop entry, icon, systemd user units, and bash completion.
+[scripts/install.sh](scripts/install.sh) auto-detects `pacman` (Arch/Manjaro/EndeavourOS), `apt-get` (Debian/Ubuntu/Mint/Pop!_OS), `dnf` (Fedora/RHEL), `zypper` (openSUSE), `apk` (Alpine, best-effort musl), or `xbps-install` (Void), installs build + GTK4/Libadwaita/`libsecret` dependencies, ensures Rust `1.95.0`, builds the release binaries (`tuyad --features sharing,cloud` and `tuya-desktop --features gtk`), and installs binaries, desktop entry, icon, systemd user units, and bash completion.
 
 ```sh
 # User-local install under ~/.local (recommended, no root needed for binaries)
@@ -246,8 +246,10 @@ makepkg -si
 ```sh
 tuyad --version
 tuyad --check
-# Serve the synthetic fixtures over the default private Unix socket
-# ($XDG_RUNTIME_DIR/tuyad/tuyad.sock) or a custom path:
+# Start the real SQLite-backed controller daemon on $XDG_RUNTIME_DIR/tuyad/tuyad.sock:
+tuyad
+tuyad --socket /tmp/tuyad-dev/tuyad.sock --db /tmp/tuyad-dev/tuyad.db
+# Optional simulated fixture server (for CLI/IPC development only):
 tuyad --serve-fixtures
 tuyad --serve-fixtures --socket /tmp/tuyad-dev/tuyad.sock
 ```
@@ -273,9 +275,10 @@ Pass `--socket PATH` when connecting to a non-default socket.
 ### `tuya-desktop` and `tuya-tray`
 
 ```sh
-# Opens the GTK4/Libadwaita window when compiled with --features gtk;
-# prints a summary and exits 0 when compiled without it.
+# Start tuyad first (or enable tuyad.service), then launch the live GTK4 UI.
+# Contains zero demo/synthetic data; if tuyad is stopped it shows an offline retry screen.
 tuya-desktop
+tuya-desktop --socket /tmp/tuyad-dev/tuyad.sock
 
 # Tray launcher (degrades cleanly when no StatusNotifier watcher is running).
 # Set TUYA_TRAY_HOST_PRESENT=1 to signal an active tray host.
@@ -320,7 +323,7 @@ Add `--eight-node` on 8-node modules so timer DPs `7` and `8` are rejected for w
 
 ### Systemd user services
 
-Note that [packaging/systemd/tuyad.service](packaging/systemd/tuyad.service) invokes `/usr/bin/tuyad` with no arguments (which currently prints version and exits until live daemon startup is wired); pass `--serve-fixtures` via a drop-in override if you want to run the fixture server under systemd while testing.
+[packaging/systemd/tuyad.service](packaging/systemd/tuyad.service) starts `tuyad` against your private XDG database and Unix socket so `tuya-desktop`, `tuyactl`, and `tuya-tray` connect live.
 
 ```sh
 systemctl --user daemon-reload

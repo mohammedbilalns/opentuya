@@ -78,6 +78,8 @@ pub struct IpcRequest {
     pub since_cursor: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub instance_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub payload: Option<Value>,
 }
 
 /// Construct a standard protocol error JSON frame.

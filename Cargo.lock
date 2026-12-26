@@ -3385,7 +3385,9 @@ version = "0.1.0"
 dependencies = [
  "gtk4",
  "libadwaita",
+ "serde_json",
  "tuya-domain",
+ "tuya-ipc",
 ]
 
 [[package]]
@@ -3485,9 +3487,18 @@ dependencies = [
 name = "tuyad"
 version = "0.1.0"
 dependencies = [
+ "rusqlite",
+ "rustuya",
+ "serde_json",
  "tokio",
+ "tuya-automation",
+ "tuya-cloud",
+ "tuya-device-manager",
  "tuya-domain",
  "tuya-ipc",
+ "tuya-profiles",
+ "tuya-sharing",
+ "tuya-storage",
 ]
 
 [[package]]

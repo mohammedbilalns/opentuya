@@ -20,6 +20,7 @@ build() {
   cd "${srcdir}/${pkgname}-${pkgver}"
   export CARGO_TARGET_DIR=target
   cargo build --frozen --release --workspace
+  cargo build --frozen --release -p tuyad --features sharing,cloud
   cargo build --frozen --release -p tuya-desktop --features gtk
 }
 

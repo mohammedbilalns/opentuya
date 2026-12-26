@@ -98,6 +98,7 @@ async fn creates_private_socket_and_rejects_other_linux_uid() {
         expected_revision: None,
         since_cursor: None,
         instance_id: None,
+        payload: None,
     };
     assert!(send_request(&sock, &req).await.is_err());
     let _ = tx.send(true);
@@ -149,6 +150,7 @@ async fn validates_version_malformed_json_frame_bounds_and_ambiguous_names() {
             expected_revision: None,
             since_cursor: None,
             instance_id: None,
+            payload: None,
         },
     )
     .await
@@ -191,6 +193,7 @@ async fn forces_resync_on_event_loss_or_restart_and_slow_client_never_blocks() {
         expected_revision: None,
         since_cursor: None,
         instance_id: None,
+        payload: None,
     };
     let (initial, _slow_reader) = open_subscription_stream(&sock, &sub_req)
         .await
@@ -211,6 +214,7 @@ async fn forces_resync_on_event_loss_or_restart_and_slow_client_never_blocks() {
             expected_revision: None,
             since_cursor: None,
             instance_id: None,
+            payload: None,
         };
         let resp = tokio::time::timeout(Duration::from_secs(2), send_request(&sock, &cmd))
             .await
@@ -232,6 +236,7 @@ async fn forces_resync_on_event_loss_or_restart_and_slow_client_never_blocks() {
         expected_revision: None,
         since_cursor: Some(0),
         instance_id: Some("inst_a".to_owned()),
+        payload: None,
     };
     let (lag_resp, _) = open_subscription_stream(&sock, &lagged)
         .await
@@ -252,6 +257,7 @@ async fn forces_resync_on_event_loss_or_restart_and_slow_client_never_blocks() {
         expected_revision: None,
         since_cursor: Some(6),
         instance_id: Some("inst_old".to_owned()),
+        payload: None,
     };
     let (restart_resp, _) = open_subscription_stream(&sock, &restarted)
         .await

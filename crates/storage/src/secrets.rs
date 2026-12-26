@@ -27,6 +27,12 @@ impl LocalKey {
     pub(crate) fn expose(&self) -> &str {
         &self.0
     }
+
+    /// Return raw key bytes strictly for authenticating a local device transport.
+    /// Never log, display, or serialize the returned bytes.
+    pub fn transport_bytes(&self) -> Vec<u8> {
+        self.0.as_bytes().to_vec()
+    }
 }
 
 impl fmt::Debug for LocalKey {

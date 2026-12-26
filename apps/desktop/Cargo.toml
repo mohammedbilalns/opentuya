@@ -15,4 +15,6 @@ gtk = ["dep:gtk4", "dep:libadwaita"]
 [dependencies]
 gtk4 = { version = "0.11", features = ["v4_14"], optional = true }
 libadwaita = { version = "0.9", features = ["v1_5"], optional = true }
+serde_json = { version = "1.0", default-features = false, features = ["std"] }
 tuya-domain = { workspace = true }
+tuya-ipc = { path = "../../crates/ipc" }

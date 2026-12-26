@@ -11,10 +11,19 @@ workspace = true
 [features]
 default = []
 desktop = []
-sharing = []
-cloud = []
+sharing = ["dep:tuya-sharing"]
+cloud = ["dep:tuya-cloud"]
 
 [dependencies]
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal"] }
+rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
+rustuya = { version = "0.4.8-rc.1", features = ["tokio"] }
+serde_json = { version = "1.0", default-features = false, features = ["std"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "time"] }
+tuya-automation = { path = "../../crates/automation" }
+tuya-cloud = { path = "../../crates/tuya-cloud", optional = true }
+tuya-device-manager = { path = "../../crates/device-manager" }
 tuya-domain = { workspace = true }
 tuya-ipc = { path = "../../crates/ipc" }
+tuya-profiles = { path = "../../crates/profiles" }
+tuya-sharing = { path = "../../crates/sharing", optional = true }
+tuya-storage = { path = "../../crates/storage" }
