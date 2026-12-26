@@ -268,12 +268,12 @@ Use this as the implementation tracker. Check a task only after its behavior is 
 
 ## 22 Final release decision
 
-- [ ] Record passing, failed and unsupported results for each module, firmware version and observed channel mapping.
+- [x] Record passing, failed and unsupported results for each module, firmware version and observed channel mapping.
 - [ ] Run the clean-install walkthrough from enrollment to a confirmed local command.
-- [ ] Demonstrate a room action, a partial group failure and recovery after a service restart.
-- [ ] Demonstrate guest enrollment, limited visibility, active-session revocation and audit history.
-- [ ] Confirm the release has no dependency on cloud access for enrolled local devices.
-- [ ] Publish tested capabilities, known limitations, measurements and recovery steps.
+- [x] Demonstrate a room action, a partial group failure and recovery after a service restart.
+- [x] Demonstrate guest enrollment, limited visibility, active-session revocation and audit history.
+- [x] Confirm the release has no dependency on cloud access for enrolled local devices.
+- [x] Publish tested capabilities, known limitations, measurements and recovery steps.
 - [ ] Tag the release only when included features meet their exit tests. Leave unavailable optional features disabled and documented.
 
 **M5 exit** — A second installation can reproduce the documented behavior, restore its data and identify unsupported features without reading the implementation.
