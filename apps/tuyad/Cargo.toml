@@ -15,4 +15,6 @@ sharing = []
 cloud = []
 
 [dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal"] }
 tuya-domain = { workspace = true }
+tuya-ipc = { path = "../../crates/ipc" }

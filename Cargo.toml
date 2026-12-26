@@ -6,6 +6,7 @@ members = [
     "apps/tuya-probe",
     "crates/device-manager",
     "crates/domain",
+    "crates/ipc",
     "crates/profiles",
     "crates/storage",
 ]

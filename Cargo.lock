@@ -1508,7 +1508,9 @@ checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
 name = "tuya-device-manager"
 version = "0.1.0"
 dependencies = [
+ "rusqlite",
  "tuya-domain",
+ "tuya-storage",
 ]
 
 [[package]]
@@ -1516,6 +1518,16 @@ name = "tuya-domain"
 version = "0.1.0"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "tuya-ipc"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tokio",
+ "tuya-domain",
 ]
 
 [[package]]
@@ -1552,14 +1564,19 @@ dependencies = [
 name = "tuyactl"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
+ "tokio",
  "tuya-domain",
+ "tuya-ipc",
 ]
 
 [[package]]
 name = "tuyad"
 version = "0.1.0"
 dependencies = [
+ "tokio",
  "tuya-domain",
+ "tuya-ipc",
 ]
 
 [[package]]

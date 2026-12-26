@@ -100,14 +100,14 @@ Use this as the implementation tracker. Check a task only after its behavior is 
 
 ## 08 IPC and CLI
 
-- [ ] Create the private Unix socket, validate peer UID and test refusal of another Linux user.
-- [ ] Implement protocol version checks, request IDs, frame-size bounds and malformed JSON responses.
-- [ ] Add `discover`, `device inspect`, `status`, `channel set`, `group set` and `watch` commands.
-- [ ] Support explicit home selection and reject ambiguous display names.
-- [ ] Add JSON output, human-readable errors and documented exit codes.
-- [ ] Provide snapshot and cursor subscriptions. Force a refresh after event loss or a daemon restart.
-- [ ] Simulate a slow client and prove that it cannot block device processing.
-- [ ] Run the CLI examples from [the IPC contract](archtecture.md#5-ipc-and-cli-contract) against the fake adapter.
+- [x] Create the private Unix socket, validate peer UID and test refusal of another Linux user.
+- [x] Implement protocol version checks, request IDs, frame-size bounds and malformed JSON responses.
+- [x] Add `discover`, `device inspect`, `status`, `channel set`, `group set` and `watch` commands.
+- [x] Support explicit home selection and reject ambiguous display names.
+- [x] Add JSON output, human-readable errors and documented exit codes.
+- [x] Provide snapshot and cursor subscriptions. Force a refresh after event loss or a daemon restart.
+- [x] Simulate a slow client and prove that it cannot block device processing.
+- [x] Run the CLI examples from [the IPC contract](archtecture.md#5-ipc-and-cli-contract) against the fake adapter.
 
 ## 09 Rooms, groups and bulk actions
 

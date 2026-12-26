@@ -9,4 +9,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+serde_json = { version = "1.0", default-features = false, features = ["std"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 tuya-domain = { workspace = true }
+tuya-ipc = { path = "../../crates/ipc" }
