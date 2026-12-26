@@ -96,7 +96,7 @@ impl DesktopIpcClient {
         let mut line = String::new();
         reader
             .read_line(&mut line)
-            .map_err(|e| format!("IPC read failed: {e}"))?;
+            .map_err(|e| format_read_error(&e, IO_TIMEOUT))?;
         if line.trim().is_empty() {
             return Err("tuyad closed the connection without responding".to_owned());
         }
@@ -117,5 +117,40 @@ impl DesktopIpcClient {
         resp.get("data")
             .cloned()
             .ok_or_else(|| "daemon snapshot missing data payload".to_owned())
+    }
+}
+
+fn format_read_error(err: &std::io::Error, timeout: Duration) -> String {
+    if matches!(
+        err.kind(),
+        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+    ) {
+        format!(
+            "IPC timed out waiting for tuyad after {}s",
+            timeout.as_secs()
+        )
+    } else {
+        format!("IPC read failed: {err}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Error, ErrorKind};
+
+    #[test]
+    fn formats_would_block_and_timed_out_as_friendly_timeout() {
+        let timeout = Duration::from_secs(15);
+        for kind in [ErrorKind::WouldBlock, ErrorKind::TimedOut] {
+            assert_eq!(
+                format_read_error(&Error::from(kind), timeout),
+                "IPC timed out waiting for tuyad after 15s"
+            );
+        }
+        assert!(
+            format_read_error(&Error::from(ErrorKind::BrokenPipe), timeout)
+                .starts_with("IPC read failed: ")
+        );
     }
 }

@@ -17,12 +17,29 @@ pub async fn write_and_confirm_bools(
     ep: LanEndpoint<'_>,
     targets: &[(u16, bool)],
 ) -> Vec<WriteOutcome> {
+    write_batch_with_budget(pool, ep, targets, WRITE_BUDGET).await
+}
+
+async fn write_batch_with_budget(
+    pool: &LanPool,
+    ep: LanEndpoint<'_>,
+    targets: &[(u16, bool)],
+    budget: Duration,
+) -> Vec<WriteOutcome> {
     if targets.is_empty() {
         return Vec::new();
     }
+    let deadline = Instant::now() + budget;
     let slot = pool.slot(ep.device_key).await;
-    let mut guard = slot.lock().await;
-    let deadline = Instant::now() + WRITE_BUDGET;
+    // Include queue wait time in the command budget so IPC never times out first.
+    let Ok(mut guard) = tokio::time::timeout_at(deadline, slot.lock()).await else {
+        return targets
+            .iter()
+            .map(|_| WriteOutcome::Unavailable {
+                reason: "device is busy with another command; try again".to_owned(),
+            })
+            .collect();
+    };
     match tokio::time::timeout_at(
         deadline,
         write_locked(&mut guard, &ep, pool.port, targets, deadline),
@@ -100,4 +117,35 @@ fn unknown_outcomes(count: usize, reason: &str) -> Vec<WriteOutcome> {
             observed: Vec::new(),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn busy_slot_returns_unavailable_for_every_target_within_budget() {
+        let pool = LanPool::new();
+        let slot = pool.slot("home:busy").await;
+        let _held = slot.lock().await;
+        let outcomes = write_batch_with_budget(
+            &pool,
+            LanEndpoint {
+                device_key: "home:busy",
+                vendor_id: "01234567890123456789ab",
+                addr: "127.0.0.1",
+                protocol: Some("3.5"),
+                local_key: b"0123456789abcdef",
+            },
+            &[(1, true), (2, false)],
+            Duration::from_millis(50),
+        )
+        .await;
+        assert_eq!(outcomes.len(), 2);
+        assert!(
+            outcomes
+                .iter()
+                .all(|outcome| matches!(outcome, WriteOutcome::Unavailable { .. }))
+        );
+    }
 }

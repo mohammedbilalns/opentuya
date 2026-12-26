@@ -6,6 +6,36 @@ use adw::prelude::*;
 use gtk4 as gtk;
 use libadwaita as adw;
 use serde_json::Value;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+fn apply_tile_visuals(
+    icon: &gtk::Image,
+    toggle: &gtk::Switch,
+    sub_lbl: &gtk::Label,
+    ch_name: &str,
+    room: &str,
+    obs: Option<bool>,
+    obs_txt: &str,
+) {
+    let is_on = obs == Some(true);
+    icon.set_icon_name(Some(if is_on {
+        "display-brightness-symbolic"
+    } else {
+        "media-playback-stop-symbolic"
+    }));
+    if is_on {
+        icon.remove_css_class("dim-label");
+        icon.add_css_class("accent");
+    } else {
+        icon.remove_css_class("accent");
+        icon.add_css_class("dim-label");
+    }
+    sub_lbl.set_text(&format!("{room} · {obs_txt}"));
+    toggle.update_property(&[gtk::accessible::Property::Label(&format!(
+        "{ch_name} ({room}) — {obs_txt}"
+    ))]);
+}
 
 pub fn build_switch_tile(ctx: &UiCtx, ch: &Value) -> gtk::Box {
     let ch_id = s(ch, "id");
@@ -106,13 +136,26 @@ pub fn build_switch_tile(ctx: &UiCtx, ch: &Value) -> gtk::Box {
 
     let ctx_s = ctx.clone();
     let cid_s = ch_id;
+    let icon_s = icon.clone();
     let sub_s = sub_lbl.clone();
+    let name_s = ch_name;
     let room_s = room.to_owned();
+    let last_state = Rc::new(RefCell::new((obs, obs_txt)));
+    let reverting = Rc::new(Cell::new(false));
     toggle.connect_state_set(move |sw, desired| {
+        if reverting.get() {
+            return gtk::glib::Propagation::Stop;
+        }
         sw.set_sensitive(false);
         let word = if desired { "On" } else { "Off" };
         sub_s.set_text(&format!("{room_s} · Switching {word}…"));
         let sw_done = sw.clone();
+        let icon_done = icon_s.clone();
+        let sub_done = sub_s.clone();
+        let name_done = name_s.clone();
+        let room_done = room_s.clone();
+        let last_done = Rc::clone(&last_state);
+        let reverting_done = Rc::clone(&reverting);
         let ctx_done = ctx_s.clone();
         spawn_ipc(
             ctx_s.client.clone(),
@@ -130,12 +173,35 @@ pub fn build_switch_tile(ctx: &UiCtx, ch: &Value) -> gtk::Box {
                         let status = s(&resp, "status");
                         let msg = s(&resp, "message");
                         ctx_done.notify(&format!("{status}: {msg}"));
-                        ctx_done.reload();
+                        if status == "confirmed" {
+                            *last_done.borrow_mut() = (Some(desired), word.to_owned());
+                            sw_done.set_state(desired);
+                            apply_tile_visuals(
+                                &icon_done,
+                                &sw_done,
+                                &sub_done,
+                                &name_done,
+                                &room_done,
+                                Some(desired),
+                                word,
+                            );
+                        } else {
+                            ctx_done.reload();
+                        }
                     }
                     Err(err) => {
+                        let (prev_obs, prev_txt) = last_done.borrow().clone();
+                        let prev_active = prev_obs.unwrap_or(false);
+                        reverting_done.set(true);
+                        sw_done.set_active(prev_active);
+                        sw_done.set_state(prev_active);
+                        reverting_done.set(false);
+                        apply_tile_visuals(
+                            &icon_done, &sw_done, &sub_done, &name_done, &room_done, prev_obs,
+                            &prev_txt,
+                        );
                         ctx_done.notify(&err);
                         show_message_dialog(&sw_done, "Switch failed", &err);
-                        ctx_done.reload();
                     }
                 }
             },

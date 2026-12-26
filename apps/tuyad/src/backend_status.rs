@@ -25,7 +25,7 @@ impl RealDaemon {
             let pool = self.lan_pool.clone();
             tasks.spawn(async move {
                 let device_key = format!("{}:{}", target.home_id, target.device_id);
-                let result = lan::probe_device_dps(
+                let result = lan::probe_device_dps_if_idle(
                     &pool,
                     lan::LanEndpoint {
                         device_key: &device_key,
@@ -42,7 +42,7 @@ impl RealDaemon {
 
         let mut observed = Vec::new();
         while let Some(joined) = tasks.join_next().await {
-            if let Ok((home_id, device_id, Ok(dps))) = joined {
+            if let Ok((home_id, device_id, Ok(Some(dps)))) = joined {
                 observed.push((home_id, device_id, dps));
             }
         }

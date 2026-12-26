@@ -15,6 +15,7 @@ pub use crate::lan_batch_write::write_and_confirm_bools;
 pub use crate::lan_write::{WriteOutcome, write_and_confirm_bool};
 
 const PROBE_WINDOW: Duration = Duration::from_secs(3);
+const PROBE_BUDGET: Duration = Duration::from_secs(8);
 pub(crate) type DeviceSlot = Arc<Mutex<Option<CachedConn>>>;
 type DeviceSlots = Arc<Mutex<HashMap<String, DeviceSlot>>>;
 
@@ -114,9 +115,39 @@ pub async fn probe_device_dps(
     pool: &LanPool,
     ep: LanEndpoint<'_>,
 ) -> Result<Vec<ObservedDp>, String> {
+    let deadline = tokio::time::Instant::now() + PROBE_BUDGET;
     let slot = pool.slot(ep.device_key).await;
-    let mut guard = slot.lock().await;
-    probe_locked(&mut guard, &ep, pool.port, 2).await
+    let Ok(mut guard) = tokio::time::timeout_at(deadline, slot.lock()).await else {
+        return Err("device is busy with another command".to_owned());
+    };
+    match tokio::time::timeout_at(deadline, probe_locked(&mut guard, &ep, pool.port, 2)).await {
+        Ok(res) => res,
+        Err(_) => {
+            drop_cached(&mut guard).await;
+            Err("device status probe timed out".to_owned())
+        }
+    }
+}
+
+/// Probe only when no other command currently holds the device lock.
+///
+/// Background status refreshes use this so they never queue behind or stall user toggles.
+pub async fn probe_device_dps_if_idle(
+    pool: &LanPool,
+    ep: LanEndpoint<'_>,
+) -> Result<Option<Vec<ObservedDp>>, String> {
+    let deadline = tokio::time::Instant::now() + PROBE_BUDGET;
+    let slot = pool.slot(ep.device_key).await;
+    let Ok(mut guard) = slot.try_lock() else {
+        return Ok(None);
+    };
+    match tokio::time::timeout_at(deadline, probe_locked(&mut guard, &ep, pool.port, 2)).await {
+        Ok(res) => res.map(Some),
+        Err(_) => {
+            drop_cached(&mut guard).await;
+            Err("device status probe timed out".to_owned())
+        }
+    }
 }
 
 async fn probe_locked(
@@ -184,5 +215,28 @@ mod tests {
             value: PropertyValue::Bool(false),
         };
         assert_ne!(a, b);
+    }
+
+    #[tokio::test]
+    async fn probe_if_idle_skips_busy_device_immediately() {
+        let pool = LanPool::new();
+        let slot = pool.slot("home:busy").await;
+        let _held = slot.lock().await;
+        let res = tokio::time::timeout(
+            Duration::from_millis(200),
+            probe_device_dps_if_idle(
+                &pool,
+                LanEndpoint {
+                    device_key: "home:busy",
+                    vendor_id: "01234567890123456789ab",
+                    addr: "127.0.0.1",
+                    protocol: Some("3.5"),
+                    local_key: b"0123456789abcdef",
+                },
+            ),
+        )
+        .await
+        .expect("idle probe must not wait on a busy slot");
+        assert_eq!(res, Ok(None));
     }
 }

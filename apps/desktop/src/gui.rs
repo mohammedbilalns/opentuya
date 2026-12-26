@@ -30,6 +30,7 @@ pub(crate) fn build_main_window(app: &adw::Application, client: DesktopIpcClient
     let updating_theme = Rc::new(RefCell::new(false));
     let syncing_tab = Rc::new(RefCell::new(false));
     let prefs_loaded = Rc::new(RefCell::new(false));
+    let status_in_flight = Rc::new(std::cell::Cell::new(false));
 
     let HeaderWidgets {
         header,
@@ -208,37 +209,64 @@ pub(crate) fn build_main_window(app: &adw::Application, client: DesktopIpcClient
     };
 
     let snapshot_refresh: VoidCallback = Rc::new(RefCell::new(Box::new(do_refresh)));
-    let refresh_snapshot = Rc::clone(&snapshot_refresh);
-    let refresh_client = client.clone();
-    let refresh_home = Rc::clone(&selected_home);
-    *refresh_cb.borrow_mut() = Box::new(move || {
-        let refresh_after_status = Rc::clone(&refresh_snapshot);
-        spawn_ipc(
-            refresh_client.clone(),
-            "status",
-            refresh_home.borrow().clone(),
-            None,
-            None,
-            None,
-            None,
-            None,
-            move |_| (refresh_after_status.borrow())(),
-        );
-    });
+    *refresh_cb.borrow_mut() = {
+        let snap = Rc::clone(&snapshot_refresh);
+        Box::new(move || (snap.borrow())())
+    };
 
-    let cb_retry = Rc::clone(&refresh_cb);
+    let status_refresh: VoidCallback = {
+        let refresh_snapshot = Rc::clone(&snapshot_refresh);
+        let refresh_client = client.clone();
+        let refresh_home = Rc::clone(&selected_home);
+        let in_flight = Rc::clone(&status_in_flight);
+        let btn_status = refresh_btn.clone();
+        Rc::new(RefCell::new(Box::new(move || {
+            if in_flight.replace(true) {
+                return;
+            }
+            btn_status.set_sensitive(false);
+            let refresh_after_status = Rc::clone(&refresh_snapshot);
+            let in_flight_done = Rc::clone(&in_flight);
+            let btn_done = btn_status.clone();
+            spawn_ipc(
+                refresh_client.clone(),
+                "status",
+                refresh_home.borrow().clone(),
+                None,
+                None,
+                None,
+                None,
+                None,
+                move |_| {
+                    in_flight_done.set(false);
+                    btn_done.set_sensitive(true);
+                    (refresh_after_status.borrow())();
+                },
+            );
+        })))
+    };
+
+    let cb_retry = Rc::clone(&status_refresh);
     retry_btn.connect_clicked(move |_| (cb_retry.borrow())());
 
-    let cb_refresh = Rc::clone(&refresh_cb);
+    let cb_refresh = Rc::clone(&status_refresh);
     refresh_btn.connect_clicked(move |_| (cb_refresh.borrow())());
 
+    let home_switch_cb: VoidCallback = {
+        let snap = Rc::clone(&snapshot_refresh);
+        let status = Rc::clone(&status_refresh);
+        Rc::new(RefCell::new(Box::new(move || {
+            (snap.borrow())();
+            (status.borrow())();
+        })))
+    };
     wire_home_dropdown(
         home_dropdown.clone(),
         Rc::clone(&home_ids_slot),
         Rc::clone(&selected_home),
         Rc::clone(&updating_homes),
         Rc::clone(&room_filter),
-        Rc::clone(&refresh_cb),
+        home_switch_cb,
     );
 
     let content_for_close = content_box.clone();
@@ -251,6 +279,6 @@ pub(crate) fn build_main_window(app: &adw::Application, client: DesktopIpcClient
     });
 
     (snapshot_refresh.borrow())();
-    (refresh_cb.borrow())();
+    (status_refresh.borrow())();
     window.present();
 }
