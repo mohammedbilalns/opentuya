@@ -24,6 +24,7 @@ pub fn build_devices_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
     disco_results.set_xalign(0.0);
     let scan_btn = action_btn("Discover (5s)", true);
     let scan_row = adw::ActionRow::builder()
+        .use_markup(false)
         .title("Scan Local Network")
         .build();
     scan_row.add_suffix(&scan_btn);
@@ -80,7 +81,10 @@ pub fn build_devices_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
     let path_entry = field_entry("/path/to/private/devices.json");
     let browse_btn = action_btn("Browse…", false);
     let preview_btn = action_btn("Preview", false);
-    let file_row = adw::ActionRow::builder().title("Export File").build();
+    let file_row = adw::ActionRow::builder()
+        .use_markup(false)
+        .title("Export File")
+        .build();
     file_row.add_suffix(&path_entry);
     file_row.add_suffix(&browse_btn);
     file_row.add_suffix(&preview_btn);
@@ -106,7 +110,10 @@ pub fn build_devices_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
     let confirm_btn = action_btn("Confirm Enroll", true);
     confirm_btn.set_sensitive(false);
 
-    let enroll_row = adw::ActionRow::builder().title("Target Home").build();
+    let enroll_row = adw::ActionRow::builder()
+        .use_markup(false)
+        .title("Target Home")
+        .build();
     enroll_row.add_suffix(&target_home_dd);
     enroll_row.add_suffix(&confirm_btn);
     imp_group.add(&preview_label);
@@ -247,12 +254,13 @@ pub fn build_devices_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
                 }
             );
             let row = adw::ActionRow::builder()
+                .use_markup(false)
                 .title(&name)
                 .subtitle(&sub)
                 .build();
 
-            let ip_entry = field_entry("LAN IP hint");
-            ip_entry.set_width_chars(13);
+            let ip_entry = field_entry("LAN IP");
+            ip_entry.set_width_chars(11);
             if let Some(h) = dev.get("host_hint").and_then(Value::as_str) {
                 ip_entry.set_text(h);
             }
@@ -358,11 +366,14 @@ pub fn build_devices_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
 
             // Key rotation row (masked password entry).
             let rot_row = adw::ActionRow::builder()
+                .use_markup(false)
                 .title(format!("Rotate key — {name}"))
                 .subtitle("Authorized replacement preserves verified channel identity.")
                 .build();
             let key_entry = gtk::PasswordEntry::new();
-            key_entry.set_placeholder_text(Some("New local key"));
+            key_entry.set_placeholder_text(Some("New key"));
+            key_entry.set_valign(gtk::Align::Center);
+            key_entry.set_width_chars(12);
             let auth_chk = gtk::CheckButton::with_label("Authorized");
             auth_chk.set_valign(gtk::Align::Center);
             let rot_btn = action_btn("Rotate", false);

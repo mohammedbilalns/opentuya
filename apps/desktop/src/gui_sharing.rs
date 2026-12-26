@@ -23,7 +23,10 @@ pub fn build_sharing_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
     let tz_entry = field_entry("IANA timezone (e.g. Asia/Kolkata)");
     tz_entry.set_text("UTC");
     let create_home_btn = action_btn("Create Home", true);
-    let create_row = adw::ActionRow::builder().title("Add Home").build();
+    let create_row = adw::ActionRow::builder()
+        .use_markup(false)
+        .title("Add Home")
+        .build();
     create_row.add_suffix(&new_home_name);
     create_row.add_suffix(&tz_entry);
     create_row.add_suffix(&create_home_btn);
@@ -47,6 +50,7 @@ pub fn build_sharing_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
     let rename_entry = field_entry("New name for selected home");
     let rename_btn = action_btn("Rename", false);
     let rename_row = adw::ActionRow::builder()
+        .use_markup(false)
         .title("Rename Current Home")
         .subtitle(&ctx.home_id)
         .build();
@@ -89,7 +93,10 @@ pub fn build_sharing_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
     let disp_entry = field_entry("Your display name");
     let tok_entry = field_entry("Invite URL or token");
     let join_btn = action_btn("Join Home", true);
-    let join_row = adw::ActionRow::builder().title("Redeem Invitation").build();
+    let join_row = adw::ActionRow::builder()
+        .use_markup(false)
+        .title("Redeem Invitation")
+        .build();
     join_row.add_suffix(&disp_entry);
     join_row.add_suffix(&tok_entry);
     join_row.add_suffix(&join_btn);
@@ -135,7 +142,10 @@ pub fn build_sharing_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
     ttl_entry.set_width_chars(6);
     let conf_chk = gtk::CheckButton::with_label("Preview confirmed");
     conf_chk.set_valign(gtk::Align::Center);
-    let inv_row = adw::ActionRow::builder().title("Invite Settings").build();
+    let inv_row = adw::ActionRow::builder()
+        .use_markup(false)
+        .title("Invite Settings")
+        .build();
     inv_row.add_suffix(&role_dd);
     inv_row.add_suffix(&access_dd);
     inv_row.add_suffix(&ttl_entry);
@@ -147,6 +157,7 @@ pub fn build_sharing_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
         let cid = s(&ch, "id");
         let chk = gtk::CheckButton::new();
         let r = adw::ActionRow::builder()
+            .use_markup(false)
             .title(s(&ch, "name"))
             .subtitle("Include in guest grant snapshot")
             .build();
@@ -157,7 +168,10 @@ pub fn build_sharing_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
     let out_url = field_entry("Generated invite URL appears here once");
     out_url.set_editable(false);
     let issue_btn = action_btn("Generate Invite", true);
-    let gen_row = adw::ActionRow::builder().title("Issue Link").build();
+    let gen_row = adw::ActionRow::builder()
+        .use_markup(false)
+        .title("Issue Link")
+        .build();
     gen_row.add_suffix(&out_url);
     gen_row.add_suffix(&issue_btn);
     let ctx_i = ctx.clone();
@@ -221,6 +235,7 @@ pub fn build_sharing_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
         for m in &members {
             let uid = s(m, "user_id");
             let row = adw::ActionRow::builder()
+                .use_markup(false)
                 .title(s(m, "name"))
                 .subtitle(format!("role={} · id={uid}", s(m, "role")))
                 .build();

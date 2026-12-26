@@ -55,12 +55,17 @@ fn build_main_window(app: &adw::Application, client: DesktopIpcClient) {
     let selected_home: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
     let active_page: Rc<RefCell<String>> = Rc::new(RefCell::new("favourites".to_owned()));
 
-    let status_label = gtk::Label::new(Some("Connecting to tuyad…"));
+    let status_label = gtk::Label::new(Some("Connecting…"));
+    status_label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    status_label.set_max_width_chars(22);
     let home_dropdown = gtk::DropDown::new(None::<gtk::StringList>, gtk::Expression::NONE);
     home_dropdown.set_tooltip_text(Some("Select home"));
+    home_dropdown.set_hexpand(false);
     let refresh_btn = action_btn("Refresh", false);
     let theme_btn = gtk::ToggleButton::with_label("Dark");
+    theme_btn.set_valign(gtk::Align::Center);
     let contrast_btn = gtk::ToggleButton::with_label("Contrast");
+    contrast_btn.set_valign(gtk::Align::Center);
 
     let header = adw::HeaderBar::new();
     header.set_title_widget(Some(&home_dropdown));
@@ -73,11 +78,15 @@ fn build_main_window(app: &adw::Application, client: DesktopIpcClient) {
     sidebar_list.set_selection_mode(gtk::SelectionMode::Single);
     sidebar_list.add_css_class("navigation-sidebar");
     for (_, label) in NAV_ITEMS {
-        let row = adw::ActionRow::builder().title(label).build();
+        let row = adw::ActionRow::builder()
+            .use_markup(false)
+            .title(label)
+            .build();
         row.set_focusable(true);
         sidebar_list.append(&row);
     }
     let sidebar_scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
         .child(&sidebar_list)
         .vexpand(true)
         .build();
@@ -87,6 +96,7 @@ fn build_main_window(app: &adw::Application, client: DesktopIpcClient) {
         .build();
 
     let content_stack = gtk::Stack::new();
+    content_stack.set_hexpand(true);
     let content_box = gtk::Box::new(gtk::Orientation::Vertical, 0);
     content_box.append(&header);
     content_box.append(&content_stack);
@@ -95,6 +105,9 @@ fn build_main_window(app: &adw::Application, client: DesktopIpcClient) {
         .child(&content_box)
         .build();
     let split_view = adw::NavigationSplitView::builder()
+        .min_sidebar_width(200.0)
+        .max_sidebar_width(240.0)
+        .sidebar_width_fraction(0.24)
         .sidebar(&sidebar_page)
         .content(&content_page)
         .build();
@@ -167,7 +180,8 @@ fn build_main_window(app: &adw::Application, client: DesktopIpcClient) {
                 *ids_r.borrow_mut() = ids;
                 *upd_r.borrow_mut() = false;
 
-                status_r.set_text("Connected to tuyad");
+                status_r.set_text("Connected");
+                status_r.set_tooltip_text(Some("Connected to tuyad"));
                 let ctx = UiCtx {
                     client: client_r.clone(),
                     snapshot: snap,

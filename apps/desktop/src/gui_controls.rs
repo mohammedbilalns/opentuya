@@ -29,6 +29,7 @@ fn channel_switch_row(ctx: &UiCtx, ch: &Value) -> adw::ActionRow {
     };
 
     let row = adw::ActionRow::builder()
+        .use_markup(false)
         .title(&ch_name)
         .subtitle(format!("{room} · {dev_name} — {state_txt}"))
         .build();
@@ -131,7 +132,10 @@ pub fn build_rooms_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
         "Rooms",
         Some("Create, rename, or remove rooms without deleting devices."),
     );
-    let create_row = adw::ActionRow::builder().title("Add Room").build();
+    let create_row = adw::ActionRow::builder()
+        .use_markup(false)
+        .title("Add Room")
+        .build();
     let name_entry = field_entry("Room name (e.g. Living Room)");
     let create_btn = action_btn("Create", true);
     let ctx_c = ctx.clone();
@@ -172,6 +176,7 @@ pub fn build_rooms_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
             let rid = s(room, "id");
             let rname = s(room, "name");
             let row = adw::ActionRow::builder()
+                .use_markup(false)
                 .title(&rname)
                 .subtitle(&rid)
                 .build();
@@ -262,6 +267,7 @@ pub fn build_rooms_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
         for ch in &channels {
             let cid = s(ch, "id");
             let row = adw::ActionRow::builder()
+                .use_markup(false)
                 .title(s(ch, "name"))
                 .subtitle(format!(
                     "{} · dp={}",
@@ -322,7 +328,10 @@ pub fn build_groups_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
     let grp_name = field_entry("Group name (e.g. Evening Lights)");
     let suggest_btn = action_btn("Suggest Safe", false);
     let checks: Rc<RefCell<Vec<(String, gtk::CheckButton)>>> = Rc::new(RefCell::new(Vec::new()));
-    let top_row = adw::ActionRow::builder().title("New Group").build();
+    let top_row = adw::ActionRow::builder()
+        .use_markup(false)
+        .title("New Group")
+        .build();
     top_row.add_suffix(&grp_name);
     top_row.add_suffix(&suggest_btn);
     create_group.add(&top_row);
@@ -336,6 +345,7 @@ pub fn build_groups_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
         let cid = s(ch, "id");
         let chk = gtk::CheckButton::new();
         let row = adw::ActionRow::builder()
+            .use_markup(false)
             .title(s(ch, "name"))
             .subtitle(s(ch, "device_name"))
             .build();
@@ -378,6 +388,7 @@ pub fn build_groups_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
     });
 
     let save_row = adw::ActionRow::builder()
+        .use_markup(false)
         .title("Save Selected Channels")
         .build();
     let save_btn = action_btn("Create Group", true);
@@ -430,6 +441,7 @@ pub fn build_groups_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
                 .and_then(Value::as_array)
                 .map_or(0, Vec::len);
             let row = adw::ActionRow::builder()
+                .use_markup(false)
                 .title(&gname)
                 .subtitle(format!("{count} channel(s) affected"))
                 .build();

@@ -20,6 +20,7 @@ pub fn build_automation_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
     );
     let stop_active = b(&ctx.snapshot, "global_automation_stop");
     let stop_row = adw::ActionRow::builder()
+        .use_markup(false)
         .title("Global Automation Stop")
         .subtitle(if stop_active {
             "STOPPED — all executions blocked"
@@ -65,11 +66,17 @@ pub fn build_automation_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
     let val_dd = gtk::DropDown::from_strings(&["on", "off"]);
     let spec_entry = field_entry("Trigger JSON (e.g. {\"time\":\"22:30\"})");
     spec_entry.set_text("{}");
-    let row1 = adw::ActionRow::builder().title("Definition").build();
+    let row1 = adw::ActionRow::builder()
+        .use_markup(false)
+        .title("Definition")
+        .build();
     row1.add_suffix(&name_entry);
     row1.add_suffix(&kind_dd);
     row1.add_suffix(&val_dd);
-    let row2 = adw::ActionRow::builder().title("Trigger").build();
+    let row2 = adw::ActionRow::builder()
+        .use_markup(false)
+        .title("Trigger")
+        .build();
     row2.add_suffix(&trigger_dd);
     row2.add_suffix(&spec_entry);
     create_group.add(&row1);
@@ -80,6 +87,7 @@ pub fn build_automation_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
         let cid = s(&ch, "id");
         let chk = gtk::CheckButton::new();
         let r = adw::ActionRow::builder()
+            .use_markup(false)
             .title(s(&ch, "name"))
             .subtitle(s(&ch, "device_name"))
             .build();
@@ -87,7 +95,10 @@ pub fn build_automation_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
         create_group.add(&r);
         checks.borrow_mut().push((cid, chk));
     }
-    let save_row = adw::ActionRow::builder().title("Save Automation").build();
+    let save_row = adw::ActionRow::builder()
+        .use_markup(false)
+        .title("Save Automation")
+        .build();
     let save_btn = action_btn("Create", true);
     let ctx_sv = ctx.clone();
     save_btn.connect_clicked(move |btn| {
@@ -146,6 +157,7 @@ pub fn build_automation_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
             let paused = b(auto, "paused");
             let enabled = b(auto, "enabled");
             let row = adw::ActionRow::builder()
+                .use_markup(false)
                 .title(s(auto, "name"))
                 .subtitle(format!(
                     "{} · enabled={enabled} · paused={paused}",

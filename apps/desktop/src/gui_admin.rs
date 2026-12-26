@@ -32,6 +32,7 @@ pub fn build_cloud_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
     let lbl_entry = field_entry("Label");
     let add_btn = action_btn("Add Account", true);
     let add_row = adw::ActionRow::builder()
+        .use_markup(false)
         .title("Register Account Slot")
         .build();
     add_row.add_suffix(&prov_entry);
@@ -69,6 +70,7 @@ pub fn build_cloud_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
         for acct in &accts {
             let aid = s(acct, "id");
             let row = adw::ActionRow::builder()
+                .use_markup(false)
                 .title(format!("{} ({})", s(acct, "label"), s(acct, "region")))
                 .subtitle(format!(
                     "provider={} · capabilities=unavailable",
@@ -125,6 +127,7 @@ pub fn build_inspector_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
         for dev in &devices {
             diag_group.add(
                 &adw::ActionRow::builder()
+                    .use_markup(false)
                     .title(s(dev, "name"))
                     .subtitle(format!(
                         "id={} vendor={} protocol={} key_in_keyring={}",
@@ -159,6 +162,7 @@ pub fn build_inspector_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
             let cid = s(ch, "id");
             let cur_kind = s(ch, "kind");
             let row = adw::ActionRow::builder()
+                .use_markup(false)
                 .title(format!("{} ({})", s(ch, "name"), s(ch, "device_name")))
                 .subtitle(format!(
                     "dp={} lan_verified={} cloud_verified={}",
@@ -218,6 +222,7 @@ pub fn build_inspector_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
     view.set_monospace(true);
     let inspect_btn = action_btn("Validate & Inspect", false);
     let row = adw::ActionRow::builder()
+        .use_markup(false)
         .title("Run Profile Validation")
         .build();
     row.add_suffix(&inspect_btn);
@@ -258,6 +263,7 @@ pub fn build_backup_audit_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
         Some(&s(&ctx.snapshot, "db_path")),
     );
     let create_row = adw::ActionRow::builder()
+        .use_markup(false)
         .title("Create Consistent SQLite Backup")
         .build();
     let bk_btn = action_btn("Backup Now", true);
@@ -300,6 +306,7 @@ pub fn build_backup_audit_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
     let dst_entry = field_entry("Clean restore target path");
     let rst_btn = action_btn("Restore", false);
     let rst_row = adw::ActionRow::builder()
+        .use_markup(false)
         .title("Restore to Clean Directory")
         .build();
     rst_row.add_suffix(&src_entry);
@@ -339,6 +346,7 @@ pub fn build_backup_audit_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
         for ev in &events {
             audit_group.add(
                 &adw::ActionRow::builder()
+                    .use_markup(false)
                     .title(format!("{} — {}", s(ev, "action"), s(ev, "outcome")))
                     .subtitle(format!(
                         "seq={} target={}",

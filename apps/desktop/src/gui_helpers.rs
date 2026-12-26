@@ -49,23 +49,34 @@ pub fn page_container() -> (gtk::ScrolledWindow, gtk::Box) {
     vbox.set_margin_bottom(16);
     vbox.set_margin_start(16);
     vbox.set_margin_end(16);
-    let scroller = gtk::ScrolledWindow::builder()
+    let clamp = adw::Clamp::builder()
+        .maximum_size(820)
+        .tightening_threshold(560)
         .child(&vbox)
+        .build();
+    let scroller = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .child(&clamp)
         .vexpand(true)
         .build();
     (scroller, vbox)
 }
 
 pub fn section_group(title: &str, description: Option<&str>) -> adw::PreferencesGroup {
-    let group = adw::PreferencesGroup::builder().title(title).build();
+    let escaped_title = adw::glib::markup_escape_text(title);
+    let group = adw::PreferencesGroup::builder()
+        .title(escaped_title)
+        .build();
     if let Some(desc) = description {
-        group.set_description(Some(desc));
+        let escaped_desc = adw::glib::markup_escape_text(desc);
+        group.set_description(Some(&escaped_desc));
     }
     group
 }
 
 pub fn empty_row(title: &str, subtitle: &str) -> adw::ActionRow {
     adw::ActionRow::builder()
+        .use_markup(false)
         .title(title)
         .subtitle(subtitle)
         .build()
@@ -105,7 +116,9 @@ pub fn destructive_btn(label: &str) -> gtk::Button {
 pub fn field_entry(placeholder: &str) -> gtk::Entry {
     let entry = gtk::Entry::new();
     entry.set_placeholder_text(Some(placeholder));
-    entry.set_hexpand(true);
+    entry.set_width_chars(14);
+    entry.set_max_width_chars(24);
+    entry.set_valign(gtk::Align::Center);
     entry
 }
 
