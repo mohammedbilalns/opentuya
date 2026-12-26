@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "apps/desktop",
+    "apps/tray",
     "apps/tuyad",
     "apps/tuyactl",
     "apps/tuya-probe",

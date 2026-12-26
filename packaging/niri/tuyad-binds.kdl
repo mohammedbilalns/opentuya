@@ -1,0 +1,15 @@
+// Sample Niri keybindings for OpenTuya.
+// Always use explicit --home IDs and absolute on/off commands (never blind toggles).
+
+binds {
+    // Launch GTK4 desktop window (closing it leaves tuyad and tray running).
+    Mod+Shift+H { spawn "tuya-desktop"; }
+
+    // Explicit group actions using immutable home and group IDs.
+    Mod+Alt+L { spawn "tuyactl" "--home" "h1" "group" "set" "evening-lights" "on"; }
+    Mod+Alt+Shift+L { spawn "tuyactl" "--home" "h1" "group" "set" "evening-lights" "off"; }
+
+    // Explicit single-channel absolute actions.
+    Mod+Alt+P { spawn "tuyactl" "--home" "h1" "channel" "set" "ch_porch" "on"; }
+    Mod+Alt+Shift+P { spawn "tuyactl" "--home" "h1" "channel" "set" "ch_porch" "off"; }
+}

@@ -1,0 +1,11 @@
+{
+  // Event-driven Waybar summary: consumes a single long-running subscription
+  // stream instead of spawning a new process every second.
+  "custom/tuyad": {
+    "exec": "tuyactl --home h1 watch --waybar",
+    "return-type": "json",
+    "restart-interval": 5,
+    "on-click": "tuya-desktop",
+    "on-click-right": "tuyactl --home h1 group set evening-lights off"
+  }
+}

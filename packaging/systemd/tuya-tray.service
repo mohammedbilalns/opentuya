@@ -1,0 +1,19 @@
+[Unit]
+Description=OpenTuya system tray quick actions (separate from GTK window)
+PartOf=graphical-session.target
+After=graphical-session.target tuyad.service
+Wants=tuyad.service
+StartLimitIntervalSec=60s
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/tuya-tray
+Restart=on-failure
+RestartSec=5s
+KillSignal=SIGTERM
+TimeoutStopSec=10s
+NoNewPrivileges=true
+
+[Install]
+WantedBy=graphical-session.target

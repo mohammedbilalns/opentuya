@@ -22,7 +22,7 @@ usage:
   tuyactl [--socket PATH] [--home HOME] [--json] status
   tuyactl [--socket PATH] [--home HOME] [--json] channel set <CHANNEL> <on|off> [--expected-revision N] [--id REQ_ID]
   tuyactl [--socket PATH] [--home HOME] [--json] group set <GROUP> <on|off> [--id REQ_ID]
-  tuyactl [--socket PATH] [--home HOME] [--json] watch [--since CURSOR] [--instance ID] [--count N]
+  tuyactl [--socket PATH] [--home HOME] [--json] watch [--since CURSOR] [--instance ID] [--count N] [--waybar]
   tuyactl --version | --fixtures
 
 exit codes:
@@ -36,6 +36,7 @@ struct CliCommand {
     json: bool,
     request: IpcRequest,
     watch_count: Option<usize>,
+    waybar: bool,
 }
 
 fn default_req_id(prefix: &str) -> String {
@@ -109,6 +110,7 @@ fn parse_cli(raw: impl IntoIterator<Item = String>) -> Result<ParseOutcome, Stri
         instance_id: None,
     };
     let mut watch_count: Option<usize> = None;
+    let mut waybar = false;
 
     match cmd {
         "discover" => req.op = "discover".to_owned(),
@@ -169,6 +171,7 @@ fn parse_cli(raw: impl IntoIterator<Item = String>) -> Result<ParseOutcome, Stri
                                 .map_err(|_| format!("invalid count {raw_val:?}"))?,
                         );
                     }
+                    "--waybar" => waybar = true,
                     other => return Err(format!("unknown watch option {other:?}")),
                 }
                 w_idx += 1;
@@ -182,6 +185,7 @@ fn parse_cli(raw: impl IntoIterator<Item = String>) -> Result<ParseOutcome, Stri
         json,
         request: req,
         watch_count,
+        waybar,
     })))
 }
 
@@ -273,6 +277,68 @@ fn print_response(resp: &Value, json_mode: bool) {
     }
 }
 
+fn format_waybar_line(resp: &Value) -> String {
+    let event = resp.get("event").and_then(Value::as_str).unwrap_or("event");
+    let (text, class, tooltip) = match event {
+        "snapshot" | "resync" => {
+            let channels = resp
+                .get("channels")
+                .and_then(Value::as_array)
+                .map_or(0, Vec::len);
+            let on_count = resp
+                .get("channels")
+                .and_then(Value::as_array)
+                .map_or(0, |items| {
+                    items
+                        .iter()
+                        .filter(|ch| {
+                            ch.get("observed")
+                                .and_then(|o| o.get("value"))
+                                .and_then(|v| v.get("value"))
+                                .and_then(Value::as_bool)
+                                == Some(true)
+                        })
+                        .count()
+                });
+            let class = if event == "resync" { "stale" } else { "ok" };
+            (
+                format!("{on_count}/{channels}"),
+                class,
+                format!("OpenTuya {event}: {on_count} on / {channels} channels"),
+            )
+        }
+        "command.result" => {
+            let status = resp
+                .get("status")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown");
+            let class = if status == "confirmed" {
+                "ok"
+            } else {
+                "warning"
+            };
+            (status.to_owned(), class, format!("Last command: {status}"))
+        }
+        _ => ("tuyad".to_owned(), "idle", format!("Event: {event}")),
+    };
+    serde_json::json!({
+        "text": text,
+        "tooltip": tooltip,
+        "class": class,
+    })
+    .to_string()
+}
+
+fn print_watch_event(resp: &Value, waybar: bool) {
+    if waybar {
+        let mut stdout = io::stdout().lock();
+        let _ = writeln!(stdout, "{}", format_waybar_line(resp));
+        let _ = stdout.flush();
+    } else {
+        print_response(resp, true);
+    }
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
     let outcome = match parse_cli(env::args()) {
@@ -323,7 +389,7 @@ async fn main() -> ExitCode {
                 return ExitCode::from(EXIT_FAIL);
             }
         };
-        print_response(&initial, true);
+        print_watch_event(&initial, cmd.waybar);
         let code = exit_code_for_response(&initial);
         if code != EXIT_OK {
             return ExitCode::from(code);
@@ -333,7 +399,7 @@ async fn main() -> ExitCode {
         while seen < max_events {
             match read_value(&mut reader).await {
                 Ok(ev) => {
-                    print_response(&ev, true);
+                    print_watch_event(&ev, cmd.waybar);
                     seen += 1;
                 }
                 Err(_) => break,
@@ -373,5 +439,15 @@ mod tests {
             parse_cli(argv(&["tuyactl", "--home", "h1", "channel", "set", "ch_porch", "off"])),
             Ok(ParseOutcome::Ipc(cmd)) if cmd.request.op == "channel.set" && cmd.request.value == Some(false)
         ));
+        let snap = serde_json::json!({
+            "event": "snapshot",
+            "channels": [
+                {"observed": {"value": {"type": "bool", "value": true}}},
+                {"observed": {"value": {"type": "bool", "value": false}}}
+            ]
+        });
+        let line: Value = serde_json::from_str(&format_waybar_line(&snap)).expect("waybar json");
+        assert_eq!(line["text"], "1/2");
+        assert_eq!(line["class"], "ok");
     }
 }

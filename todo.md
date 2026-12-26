@@ -137,12 +137,12 @@ Use this as the implementation tracker. Check a task only after its behavior is 
 
 ## 11 Niri, tray and service lifecycle
 
-- [ ] Package the user service with controlled restart behavior and graceful shutdown.
-- [ ] Start the tray separately from the GTK window. Detect a missing tray host and preserve the launcher path.
-- [ ] Show favourite actions in the tray and synchronize their state with physical switch changes.
-- [ ] Provide sample Niri bindings using explicit home IDs and absolute on/off commands.
-- [ ] Support an event-driven Waybar summary and avoid spawning a new process every second.
-- [ ] Deduplicate repeated offline notifications and avoid exposing private household details on the lock screen.
+- [x] Package the user service with controlled restart behavior and graceful shutdown.
+- [x] Start the tray separately from the GTK window. Detect a missing tray host and preserve the launcher path.
+- [x] Show favourite actions in the tray and synchronize their state with physical switch changes.
+- [x] Provide sample Niri bindings using explicit home IDs and absolute on/off commands.
+- [x] Support an event-driven Waybar summary and avoid spawning a new process every second.
+- [x] Deduplicate repeated offline notifications and avoid exposing private household details on the lock screen.
 - [ ] Test startup after login, logout, suspend, crash recovery and a locked keyring.
 
 **M2 exit** — The same light can be controlled from GTK, CLI and tray where supported. Manual changes reach every connected view. Window closure leaves the shortcuts functional.

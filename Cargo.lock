@@ -1976,6 +1976,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "tuya-tray"
+version = "0.1.0"
+dependencies = [
+ "tuya-domain",
+]
+
+[[package]]
 name = "tuyactl"
 version = "0.1.0"
 dependencies = [
