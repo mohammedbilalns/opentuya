@@ -1,0 +1,17 @@
+[package]
+name = "tuya-automation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+jiff = { version = "1.1.1" }
+rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
+serde = { workspace = true }
+serde_json = { version = "1.0", default-features = false, features = ["std"] }
+tuya-domain = { workspace = true }
+tuya-storage = { path = "../storage" }

@@ -340,12 +340,19 @@ fn authorized_channels_enforces_roles_grants_expiry_revocation_and_isolation() {
 #[test]
 fn failed_migration_rolls_back_and_newer_schema_is_refused() {
     let conn = open_migrated_memory();
-    let broken_v4 = Migration {
-        version: 4,
-        sql: "CREATE TABLE partial_v4 (id TEXT PRIMARY KEY) STRICT;
+    let broken_v6 = Migration {
+        version: 6,
+        sql: "CREATE TABLE partial_v6 (id TEXT PRIMARY KEY) STRICT;
               THIS IS INVALID SQL;",
     };
-    let set = [MIGRATIONS[0], MIGRATIONS[1], MIGRATIONS[2], broken_v4];
+    let set = [
+        MIGRATIONS[0],
+        MIGRATIONS[1],
+        MIGRATIONS[2],
+        MIGRATIONS[3],
+        MIGRATIONS[4],
+        broken_v6,
+    ];
     assert!(apply_migrations(&conn, &set).is_err());
 
     let version: u32 = conn
@@ -354,7 +361,7 @@ fn failed_migration_rolls_back_and_newer_schema_is_refused() {
     assert_eq!(version, SCHEMA_VERSION);
     let partial_exists: i64 = conn
         .query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'partial_v4';",
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'partial_v6';",
             [],
             |r| r.get(0),
         )
@@ -368,7 +375,7 @@ fn failed_migration_rolls_back_and_newer_schema_is_refused() {
         apply_migrations(&conn, &MIGRATIONS),
         Err(StorageError::NewerSchema {
             found: 99,
-            supported: 3
+            supported: 5
         })
     ));
 }

@@ -4,7 +4,7 @@ use crate::error::StorageError;
 use rusqlite::Connection;
 
 /// Current released schema version bundled with this crate.
-pub const SCHEMA_VERSION: u32 = 3;
+pub const SCHEMA_VERSION: u32 = 5;
 
 /// Bounded SQLite busy timeout in milliseconds.
 pub const BUSY_TIMEOUT_MS: u32 = 5_000;
@@ -18,6 +18,12 @@ pub const DESKTOP_SQL: &str = include_str!("../migrations/002_desktop.sql");
 /// Optional cloud capabilities, upstream membership snapshots, and sync cursors.
 pub const CLOUD_SQL: &str = include_str!("../migrations/003_cloud.sql");
 
+/// Scenes, automations, triggers, conditions, ordered actions, and run records.
+pub const AUTOMATION_SQL: &str = include_str!("../migrations/004_automation.sql");
+
+/// Optional verified meter samples and daily rollups.
+pub const METERS_SQL: &str = include_str!("../migrations/005_meters.sql");
+
 /// One forward SQLite migration step.
 #[derive(Debug, Clone, Copy)]
 pub struct Migration {
@@ -26,7 +32,7 @@ pub struct Migration {
 }
 
 /// Ordered forward migrations applied to fresh or older databases.
-pub const MIGRATIONS: [Migration; 3] = [
+pub const MIGRATIONS: [Migration; 5] = [
     Migration {
         version: 1,
         sql: BASELINE_SQL,
@@ -38,6 +44,14 @@ pub const MIGRATIONS: [Migration; 3] = [
     Migration {
         version: 3,
         sql: CLOUD_SQL,
+    },
+    Migration {
+        version: 4,
+        sql: AUTOMATION_SQL,
+    },
+    Migration {
+        version: 5,
+        sql: METERS_SQL,
     },
 ];
 

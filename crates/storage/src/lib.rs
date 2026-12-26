@@ -6,6 +6,7 @@ pub mod desktop;
 pub mod enrollment;
 pub mod error;
 pub mod import;
+pub mod meters;
 pub mod paths;
 pub mod queries;
 pub mod removal;
@@ -36,6 +37,7 @@ pub use import::{
     ImportBatch, ImportCandidate, ImportIssue, ImportIssueKind, ImportPreview, ImportPreviewEntry,
     parse_tinytuya_export,
 };
+pub use meters::{DailyMeterTotal, MeterSample, compute_daily_total, record_meter_sample};
 pub use paths::{
     DB_FILENAME, PRIVATE_DIR_MODE, PRIVATE_FILE_MODE, XdgPaths, ensure_private_dir,
     prepare_private_db_file, verify_private_dir, verify_private_file, verify_sidecars,
@@ -49,9 +51,9 @@ pub use rooms::{
     remove_room, rename_room, suggest_group_channels,
 };
 pub use schema::{
-    BASELINE_SQL, BUSY_TIMEOUT_MS, CLOUD_SQL, DESKTOP_SQL, MIGRATIONS, Migration, SCHEMA_VERSION,
-    apply_migrations, busy_timeout_ms, check_sqlite_capabilities, configure_connection,
-    foreign_keys_enabled, journal_mode, schema_version,
+    AUTOMATION_SQL, BASELINE_SQL, BUSY_TIMEOUT_MS, CLOUD_SQL, DESKTOP_SQL, METERS_SQL, MIGRATIONS,
+    Migration, SCHEMA_VERSION, apply_migrations, busy_timeout_ms, check_sqlite_capabilities,
+    configure_connection, foreign_keys_enabled, journal_mode, schema_version,
 };
 pub use secrets::{
     KEYRING_SERVICE, KeyringState, LocalKey, OsSecretStore, SecretRef, SecretStore,

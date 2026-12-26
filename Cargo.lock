@@ -3359,6 +3359,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "tuya-automation"
+version = "0.1.0"
+dependencies = [
+ "jiff 1.1.1",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tuya-domain",
+ "tuya-storage",
+]
+
+[[package]]
 name = "tuya-cloud"
 version = "0.1.0"
 dependencies = [

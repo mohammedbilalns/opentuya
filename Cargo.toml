@@ -6,6 +6,7 @@ members = [
     "apps/tuyad",
     "apps/tuyactl",
     "apps/tuya-probe",
+    "crates/automation",
     "crates/device-manager",
     "crates/domain",
     "crates/ipc",

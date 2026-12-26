@@ -223,16 +223,16 @@ Use this as the implementation tracker. Check a task only after its behavior is 
 
 ## 18 Scenes and automation engine
 
-- [ ] Implement migration 004 with home-scoped rules, ordered actions, triggers and execution records.
-- [ ] Add manually triggered scenes with explicit target states and a preview of affected channels.
-- [ ] Implement schedules in the home's IANA timezone. Test `Asia/Kolkata` and a timezone with daylight-saving transitions.
-- [ ] Add countdowns, sensor triggers and optional sunrise or sunset schedules using owner-configured location data.
-- [ ] Validate conditions against fresh observations and handle unknown values explicitly.
-- [ ] Recheck the creator's rights at execution time. Disable rules when the creator loses access.
-- [ ] Enforce an occurrence key, cooldown, causal chain limit and bounded action queue.
-- [ ] Skip missed actions after sleep by default. Test repeated and nonexistent local times.
-- [ ] Provide a dry run, per-action execution history, pause control and a global automation stop.
-- [ ] Add migration 005 only for verified meters. Test units, missing samples and counter resets before calculating totals.
+- [x] Implement migration 004 with home-scoped rules, ordered actions, triggers and execution records.
+- [x] Add manually triggered scenes with explicit target states and a preview of affected channels.
+- [x] Implement schedules in the home's IANA timezone. Test `Asia/Kolkata` and a timezone with daylight-saving transitions.
+- [x] Add countdowns, sensor triggers and optional sunrise or sunset schedules using owner-configured location data.
+- [x] Validate conditions against fresh observations and handle unknown values explicitly.
+- [x] Recheck the creator's rights at execution time. Disable rules when the creator loses access.
+- [x] Enforce an occurrence key, cooldown, causal chain limit and bounded action queue.
+- [x] Skip missed actions after sleep by default. Test repeated and nonexistent local times.
+- [x] Provide a dry run, per-action execution history, pause control and a global automation stop.
+- [x] Add migration 005 only for verified meters. Test units, missing samples and counter resets before calculating totals.
 
 ## 19 Failure and recovery tests
 
