@@ -149,14 +149,14 @@ Use this as the implementation tracker. Check a task only after its behavior is 
 
 ## 12 Shared server and identity
 
-- [ ] Keep the web listener off on a fresh installation. Require explicit selection of the bind address and HTTPS configuration.
-- [ ] Select a private network path for household access and document what happens if the host sleeps.
-- [ ] Configure an OpenID Connect issuer, registered redirect URI and authorization code flow with PKCE.
-- [ ] Validate issuer, audience, state and nonce with a maintained library. Bind each account to issuer and subject.
-- [ ] Link the first web owner through a local approval step. Never assign ownership to the first anonymous visitor.
-- [ ] Issue opaque sessions with secure, HttpOnly cookies, explicit SameSite policy, expiration and server-side revocation.
-- [ ] Validate request origins and CSRF tokens for state changes. Rate-limit login and redemption attempts.
-- [ ] Test expired sessions, logout, identity provider downtime and a daemon restart with local control still available.
+- [x] Keep the web listener off on a fresh installation. Require explicit selection of the bind address and HTTPS configuration.
+- [x] Select a private network path for household access and document what happens if the host sleeps.
+- [x] Configure an OpenID Connect issuer, registered redirect URI and authorization code flow with PKCE.
+- [x] Validate issuer, audience, state and nonce with a maintained library. Bind each account to issuer and subject.
+- [x] Link the first web owner through a local approval step. Never assign ownership to the first anonymous visitor.
+- [x] Issue opaque sessions with secure, HttpOnly cookies, explicit SameSite policy, expiration and server-side revocation.
+- [x] Validate request origins and CSRF tokens for state changes. Rate-limit login and redemption attempts.
+- [x] Test expired sessions, logout, identity provider downtime and a daemon restart with local control still available.
 
 ## 13 Home roles and invitations
 

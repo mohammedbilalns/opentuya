@@ -1,0 +1,19 @@
+[package]
+name = "tuya-sharing"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+base64 = "0.23"
+getrandom = "0.4"
+openidconnect = { version = "4.1", default-features = false }
+rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
+sha2 = "0.10"
+subtle = "2.6"
+tuya-domain = { workspace = true }
+tuya-storage = { path = "../storage" }
