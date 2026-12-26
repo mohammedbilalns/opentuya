@@ -5,6 +5,7 @@ members = [
     "apps/tuyactl",
     "apps/tuya-probe",
     "crates/domain",
+    "crates/storage",
 ]
 
 [workspace.package]

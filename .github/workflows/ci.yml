@@ -46,5 +46,6 @@ jobs:
 
       - name: Check secondary Linux target (aarch64-unknown-linux-gnu)
         run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu
           rustup target add aarch64-unknown-linux-gnu
-          cargo check --workspace --no-default-features --locked --target aarch64-unknown-linux-gnu
+          CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc cargo check --workspace --no-default-features --locked --target aarch64-unknown-linux-gnu

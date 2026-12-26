@@ -53,14 +53,14 @@ Use this as the implementation tracker. Check a task only after its behavior is 
 
 ## 04 Local storage and migrations
 
-- [ ] Create private XDG storage directories and verify directory and database permissions.
-- [ ] Convert the [baseline SQL](db.md#2-executable-baseline) into migration 001. Check SQLite STRICT and JSON support at startup.
-- [ ] Enable foreign keys on each connection. Verify WAL and a bounded busy timeout on disk.
-- [ ] Route database work through one blocking worker with a bounded request queue.
-- [ ] Create the local owner and default home exactly once across repeated startups.
-- [ ] Test duplicate vendor IDs, duplicate DPs, invalid JSON, invalid roles and cross-home room assignments.
-- [ ] Write a parameterized query for authorized channels and port the owner, member, guest, expiry and revocation cases into integration tests.
-- [ ] Test rollback on an interrupted migration. Refuse a database from a newer schema version.
+- [x] Create private XDG storage directories and verify directory and database permissions.
+- [x] Convert the [baseline SQL](db.md#2-executable-baseline) into migration 001. Check SQLite STRICT and JSON support at startup.
+- [x] Enable foreign keys on each connection. Verify WAL and a bounded busy timeout on disk.
+- [x] Route database work through one blocking worker with a bounded request queue.
+- [x] Create the local owner and default home exactly once across repeated startups.
+- [x] Test duplicate vendor IDs, duplicate DPs, invalid JSON, invalid roles and cross-home room assignments.
+- [x] Write a parameterized query for authorized channels and port the owner, member, guest, expiry and revocation cases into integration tests.
+- [x] Test rollback on an interrupted migration. Refuse a database from a newer schema version.
 
 ## 05 Enrollment and credentials
 
