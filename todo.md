@@ -64,14 +64,14 @@ Use this as the implementation tracker. Check a task only after its behavior is 
 
 ## 05 Enrollment and credentials
 
-- [ ] Parse TinyTuya `devices.json` and show an import preview with masked identifiers.
-- [ ] Validate required fields and report malformed or duplicate entries per device.
-- [ ] Require an explicit home selection before saving. Repeat the same import and verify no duplicates.
-- [ ] Save each local key in the OS secret store and persist only its reference in SQLite.
-- [ ] Test enrollment failure between key creation and database commit. Clean up the orphaned credential.
-- [ ] Implement a locked-keyring state and a clear retry action without plaintext fallback.
-- [ ] Handle a device whose key changed after re-pairing. Preserve its verified identity and prompt for authorized replacement.
-- [ ] Implement local removal with a preview of affected groups, grants and schedules. Leave vendor pairing intact.
+- [x] Parse TinyTuya `devices.json` and show an import preview with masked identifiers.
+- [x] Validate required fields and report malformed or duplicate entries per device.
+- [x] Require an explicit home selection before saving. Repeat the same import and verify no duplicates.
+- [x] Save each local key in the OS secret store and persist only its reference in SQLite.
+- [x] Test enrollment failure between key creation and database commit. Clean up the orphaned credential.
+- [x] Implement a locked-keyring state and a clear retry action without plaintext fallback.
+- [x] Handle a device whose key changed after re-pairing. Preserve its verified identity and prompt for authorized replacement.
+- [x] Implement local removal with a preview of affected groups, grants and schedules. Leave vendor pairing intact.
 
 ## 06 Device profiles and connections
 

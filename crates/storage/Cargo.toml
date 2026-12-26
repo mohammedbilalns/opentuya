@@ -9,5 +9,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+keyring = { version = "3.6.3", features = ["async-secret-service", "crypto-rust", "async-io"] }
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
+serde = { workspace = true }
+serde_json = { version = "1.0", default-features = false, features = ["std"] }
 tuya-domain = { workspace = true }

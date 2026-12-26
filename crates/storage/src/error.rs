@@ -1,4 +1,4 @@
-//! Typed errors for storage path checks, migrations, queries, and the worker.
+//! Typed errors for storage path checks, migrations, enrollment, and secrets.
 
 use std::error::Error;
 use std::fmt;
@@ -55,6 +55,27 @@ pub enum StorageError {
         limit: usize,
     },
     WorkerStopped,
+    InvalidImportJson(String),
+    HomeSelectionRequired,
+    HomeNotFound(String),
+    DeviceNotFound(String),
+    KeyringLocked {
+        retry_action: &'static str,
+    },
+    KeyringUnavailable {
+        message: String,
+        retry_action: &'static str,
+    },
+    SecretStoreFailed {
+        message: String,
+    },
+    OrphanCleanupFailed {
+        key_ref: String,
+        cause: String,
+        cleanup_error: String,
+    },
+    KeyReplacementUnauthorized,
+    ConfirmationRequired,
     Invariant {
         message: String,
     },
@@ -76,9 +97,7 @@ impl fmt::Display for StorageError {
                     path.display()
                 )
             }
-            Self::NotDirectory { path } => {
-                write!(f, "expected directory at {}", path.display())
-            }
+            Self::NotDirectory { path } => write!(f, "expected directory at {}", path.display()),
             Self::NotRegularFile { path } => {
                 write!(f, "expected regular file at {}", path.display())
             }
@@ -115,6 +134,37 @@ impl fmt::Display for StorageError {
                 write!(f, "database worker queue reached limit of {limit}")
             }
             Self::WorkerStopped => f.write_str("database worker stopped unexpectedly"),
+            Self::InvalidImportJson(msg) => write!(f, "invalid TinyTuya export JSON: {msg}"),
+            Self::HomeSelectionRequired => {
+                f.write_str("explicit home selection is required before saving imported devices")
+            }
+            Self::HomeNotFound(id) => write!(f, "home {id} does not exist"),
+            Self::DeviceNotFound(id) => write!(f, "device {id} does not exist"),
+            Self::KeyringLocked { retry_action } => {
+                write!(f, "OS credential store is locked; {retry_action}")
+            }
+            Self::KeyringUnavailable {
+                message,
+                retry_action,
+            } => write!(
+                f,
+                "OS credential store is unavailable ({message}); {retry_action}"
+            ),
+            Self::SecretStoreFailed { message } => write!(f, "credential store error: {message}"),
+            Self::OrphanCleanupFailed {
+                key_ref,
+                cause,
+                cleanup_error,
+            } => write!(
+                f,
+                "enrollment failed ({cause}) and orphan credential cleanup failed for {key_ref}: {cleanup_error}"
+            ),
+            Self::KeyReplacementUnauthorized => {
+                f.write_str("authorized confirmation is required before replacing a device key")
+            }
+            Self::ConfirmationRequired => {
+                f.write_str("explicit confirmation is required before removing a device")
+            }
             Self::Invariant { message } => write!(f, "storage invariant violation: {message}"),
         }
     }

@@ -1,25 +1,44 @@
-//! Local SQLite storage, private XDG paths, migrations, and single-writer worker.
+//! Local SQLite storage, private XDG paths, migrations, enrollment, and secrets.
 
 pub mod bootstrap;
+pub mod enrollment;
 pub mod error;
+pub mod import;
 pub mod paths;
 pub mod queries;
+pub mod removal;
 pub mod schema;
+pub mod secrets;
 pub mod worker;
 
 pub use bootstrap::{
     DEFAULT_HOME_ID, DEFAULT_HOME_NAME, DEFAULT_OWNER_ID, DEFAULT_OWNER_NAME, DEFAULT_TIMEZONE,
     LOCAL_OWNER_ISSUER, LOCAL_OWNER_SUBJECT, LocalBootstrap, ensure_local_owner_and_home,
 };
+pub use enrollment::{
+    ImportOutcome, ImportReport, KeyRotationResult, enroll_candidate, enroll_import,
+    replace_device_key,
+};
 pub use error::StorageError;
+pub use import::{
+    ImportBatch, ImportCandidate, ImportIssue, ImportIssueKind, ImportPreview, ImportPreviewEntry,
+    parse_tinytuya_export,
+};
 pub use paths::{
     DB_FILENAME, PRIVATE_DIR_MODE, PRIVATE_FILE_MODE, XdgPaths, ensure_private_dir,
     prepare_private_db_file, verify_private_dir, verify_private_file, verify_sidecars,
 };
 pub use queries::{AuthorizedChannel, list_authorized_channels};
+pub use removal::{
+    AffectedGroup, RemovalPreview, RemovalResult, preview_device_removal, remove_device_local,
+};
 pub use schema::{
     BASELINE_SQL, BUSY_TIMEOUT_MS, MIGRATIONS, Migration, SCHEMA_VERSION, apply_migrations,
     busy_timeout_ms, check_sqlite_capabilities, configure_connection, foreign_keys_enabled,
     journal_mode, schema_version,
+};
+pub use secrets::{
+    KEYRING_SERVICE, KeyringState, LocalKey, OsSecretStore, SecretRef, SecretStore,
+    SecretStoreError, UNLOCK_RETRY_ACTION,
 };
 pub use worker::{DEFAULT_QUEUE_CAPACITY, DbWorker};
