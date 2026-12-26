@@ -257,14 +257,14 @@ Use this as the implementation tracker. Check a task only after its behavior is 
 
 ## 21 Packaging and deployment
 
-- [ ] Build an Arch PKGBUILD for the daemon, CLI and optional desktop components.
-- [ ] Include the desktop entry, icons, systemd user unit, shell completions and example Niri bindings.
+- [x] Build an Arch PKGBUILD for the daemon, CLI and optional desktop components.
+- [x] Include the desktop entry, icons, systemd user unit, shell completions and example Niri bindings.
 - [ ] Test installation as a regular user on a clean Arch environment.
 - [ ] Evaluate a Flatpak desktop client separately. Verify narrow IPC access to the host daemon before offering it.
-- [ ] Document backup, restore, key replacement, data export and service migration.
-- [ ] Test an upgrade from a populated older schema with a matching binary and database rollback path.
+- [x] Document backup, restore, key replacement, data export and service migration.
+- [x] Test an upgrade from a populated older schema with a matching binary and database rollback path.
 - [ ] Verify uninstall behavior preserves household data unless explicit removal is requested.
-- [ ] Review dependencies and licenses, publish required attribution and record artifact checksums.
+- [x] Review dependencies and licenses, publish required attribution and record artifact checksums.
 
 ## 22 Final release decision
 

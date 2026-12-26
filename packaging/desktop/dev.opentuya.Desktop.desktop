@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=OpenTuya
+Comment=Local smart home switch controller
+Exec=/usr/bin/tuya-desktop
+Icon=dev.opentuya.Desktop
+Terminal=false
+Categories=Utility;X-HomeAutomation;
+StartupNotify=true
