@@ -173,14 +173,14 @@ Use this as the implementation tracker. Check a task only after its behavior is 
 
 ## 14 Mobile panel and remote controls
 
-- [ ] Implement home listing, visible channels, state updates and membership routes from the API contract.
-- [ ] Build a responsive phone view with room navigation, touch controls and a clear offline indicator.
-- [ ] Filter device names, counts, channel readings, group contents and activity history by current authorization.
-- [ ] Authenticate WebSocket upgrades, validate origins and recheck grants on every delivered event.
-- [ ] Reconnect after a network change using a fresh filtered snapshot.
-- [ ] Avoid caching authenticated responses and prohibit offline replay of queued commands.
-- [ ] Show useful errors when the server is sleeping, a session expires or a command is uncertain.
-- [ ] Verify that no local key, provider token or developer credential reaches a browser response.
+- [x] Implement home listing, visible channels, state updates and membership routes from the API contract.
+- [x] Build a responsive phone view with room navigation, touch controls and a clear offline indicator.
+- [x] Filter device names, counts, channel readings, group contents and activity history by current authorization.
+- [x] Authenticate WebSocket upgrades, validate origins and recheck grants on every delivered event.
+- [x] Reconnect after a network change using a fresh filtered snapshot.
+- [x] Avoid caching authenticated responses and prohibit offline replay of queued commands.
+- [x] Show useful errors when the server is sleeping, a session expires or a command is uncertain.
+- [x] Verify that no local key, provider token or developer credential reaches a browser response.
 
 ## 15 Shared-home acceptance tests
 

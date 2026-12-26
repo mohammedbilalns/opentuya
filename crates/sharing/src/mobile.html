@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>OpenTuya Home</title>
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+    body { margin: 0; padding: 12px; max-width: 640px; margin-inline: auto; }
+    .banner { padding: 10px 12px; border-radius: 10px; margin-bottom: 12px; border: 1px solid currentColor; }
+    .hidden { display: none; }
+    .rooms { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 8px; }
+    .rooms button, .ctrl button { min-height: 44px; min-width: 44px; padding: 8px 14px; border-radius: 10px; font-size: 16px; }
+    .card { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px; border: 1px solid #8884; border-radius: 12px; margin-bottom: 10px; }
+    .meta { font-size: 13px; opacity: 0.8; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>OpenTuya</h1>
+    <div id="offline-banner" class="banner hidden" role="status">
+      Offline — host may be sleeping. Commands are not queued for offline replay.
+    </div>
+    <div id="error-banner" class="banner hidden" role="alert"></div>
+    <nav id="room-nav" class="rooms" aria-label="Rooms"></nav>
+  </header>
+  <main id="channels" aria-live="polite"></main>
+  <script>
+    // Immediately strip any invitation fragment from browser history and analytics.
+    if (window.location.hash) {
+      history.replaceState(null, "", window.location.pathname + window.location.search);
+    }
+    let activeHome = null;
+    let activeRoom = "all";
+    let csrfToken = "";
+    let ws = null;
+    let online = navigator.onLine;
+    let latestChannels = [];
+
+    function setOffline(isOffline, msg) {
+      online = !isOffline;
+      const el = document.getElementById("offline-banner");
+      el.classList.toggle("hidden", !isOffline);
+      if (msg) el.textContent = msg;
+    }
+
+    function showError(msg) {
+      const el = document.getElementById("error-banner");
+      el.classList.toggle("hidden", !msg);
+      el.textContent = msg || "";
+    }
+
+    async function api(path, opts) {
+      const res = await fetch(path, Object.assign({ cache: "no-store", credentials: "same-origin" }, opts));
+      if (res.status === 401) {
+        showError("Your session expired. Please sign in again.");
+        throw new Error("expired");
+      }
+      if (res.status === 503) {
+        setOffline(true, "Controller is sleeping or unreachable. Try again after it wakes.");
+        throw new Error("sleeping");
+      }
+      return res;
+    }
+
+    function render(channels) {
+      latestChannels = channels;
+      const rooms = new Set(["all"]);
+      for (const ch of channels) rooms.add(ch.room_id || "unassigned");
+      const nav = document.getElementById("room-nav");
+      nav.innerHTML = "";
+      for (const r of rooms) {
+        const b = document.createElement("button");
+        b.textContent = r === "all" ? "All" : r;
+        b.setAttribute("aria-pressed", String(activeRoom === r));
+        b.onclick = () => { activeRoom = r; render(latestChannels); };
+        nav.appendChild(b);
+      }
+      const root = document.getElementById("channels");
+      root.innerHTML = "";
+      for (const ch of channels) {
+        const chRoom = ch.room_id || "unassigned";
+        if (activeRoom !== "all" && activeRoom !== chRoom) continue;
+        const card = document.createElement("section");
+        card.className = "card";
+        const info = document.createElement("div");
+        info.innerHTML = `<strong>${escapeHtml(ch.name)}</strong><div class="meta">${escapeHtml(ch.device_name)} · ${escapeHtml(ch.observed_label)}</div>`;
+        card.appendChild(info);
+        if (ch.may_control) {
+          const ctrl = document.createElement("div");
+          ctrl.className = "ctrl";
+          const btn = document.createElement("button");
+          btn.textContent = ch.value_json === "true" ? "Off" : "On";
+          btn.disabled = !online;
+          btn.onclick = () => sendToggle(ch.id, ch.value_json !== "true");
+          ctrl.appendChild(btn);
+          card.appendChild(ctrl);
+        }
+        root.appendChild(card);
+      }
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;" }[c]));
+    }
+
+    async function sendToggle(channelId, desired) {
+      if (!online) {
+        showError("Offline: commands are disabled and never queued for later replay.");
+        return;
+      }
+      showError("");
+      try {
+        const res = await api(`/v1/homes/${encodeURIComponent(activeHome)}/channels/${encodeURIComponent(channelId)}/state`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
+          body: JSON.stringify({ request_id: `web_${Date.now()}`, value: desired }),
+        });
+        const data = await res.json();
+        if (data.status === "unknown") {
+          showError("Command outcome is uncertain. Refreshing device state instead of retrying automatically.");
+        } else if (!res.ok) {
+          showError(data.message || "Control failed.");
+        }
+      } catch (err) {
+        if (err.message !== "expired" && err.message !== "sleeping") {
+          setOffline(true, "Server unreachable (may be sleeping).");
+        }
+      }
+    }
+
+    async function refreshSnapshot() {
+      if (!activeHome) return;
+      const res = await api(`/v1/homes/${encodeURIComponent(activeHome)}/channels`);
+      if (res.ok) {
+        const data = await res.json();
+        setOffline(false);
+        render(data.channels || []);
+      }
+    }
+
+    function connectWs() {
+      if (!activeHome) return;
+      if (ws) ws.close();
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      ws = new WebSocket(`${proto}//${location.host}/v1/events?home=${encodeURIComponent(activeHome)}`);
+      ws.onopen = () => setOffline(false);
+      ws.onmessage = (ev) => {
+        const msg = JSON.parse(ev.data);
+        if (msg.event === "snapshot") render(msg.channels || []);
+        else if (msg.event === "observation") refreshSnapshot();
+      };
+      ws.onclose = () => {
+        setOffline(true, "Live connection lost. Reconnecting for a fresh snapshot...");
+        setTimeout(() => { refreshSnapshot().finally(connectWs); }, 3000);
+      };
+    }
+
+    window.addEventListener("offline", () => { setOffline(true); render(latestChannels); });
+    window.addEventListener("online", () => { refreshSnapshot().finally(connectWs); });
+  </script>
+</body>
+</html>
