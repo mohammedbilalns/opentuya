@@ -13,6 +13,10 @@ pub enum DomainError {
     VerifiedWithoutLanDp { channel_id: ChannelId },
     /// An unknown property cannot be marked verified for writes.
     UnknownMarkedVerified { channel_id: ChannelId },
+    /// A channel claims cloud verification without a mapped cloud code.
+    VerifiedWithoutCloudCode { channel_id: ChannelId },
+    /// A cloud code must not be empty or whitespace-only.
+    InvalidCloudCode { channel_id: ChannelId },
     /// Two channels on the same device share an identical channel ID.
     DuplicateChannelId {
         device_id: DeviceId,
@@ -38,6 +42,15 @@ impl fmt::Display for DomainError {
                     f,
                     "unknown channel {channel_id} must remain unverified and read-only"
                 )
+            }
+            Self::VerifiedWithoutCloudCode { channel_id } => {
+                write!(
+                    f,
+                    "channel {channel_id} cannot be cloud-verified without a cloud code"
+                )
+            }
+            Self::InvalidCloudCode { channel_id } => {
+                write!(f, "channel {channel_id} has an empty cloud code")
             }
             Self::DuplicateChannelId {
                 device_id,
@@ -116,6 +129,8 @@ impl Home {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ConnectionState {
+    Locked,
+    Connecting,
     Online,
     Stale,
     Offline,
@@ -166,7 +181,11 @@ pub struct Channel {
     name: DisplayName,
     kind: ChannelKind,
     lan_dp: Option<u16>,
+    #[serde(default)]
+    cloud_code: Option<String>,
     lan_verified: bool,
+    #[serde(default)]
+    cloud_verified: bool,
     observed: Option<ObservedState>,
 }
 
@@ -197,9 +216,33 @@ impl Channel {
             name,
             kind,
             lan_dp,
+            cloud_code: None,
             lan_verified,
+            cloud_verified: false,
             observed,
         })
+    }
+
+    /// Attach an optional cloud property code and independent verification flag.
+    pub fn with_cloud_mapping(
+        mut self,
+        code: String,
+        cloud_verified: bool,
+    ) -> Result<Self, DomainError> {
+        let trimmed = code.trim();
+        if trimmed.is_empty() {
+            return Err(DomainError::InvalidCloudCode {
+                channel_id: self.id,
+            });
+        }
+        if cloud_verified && self.kind == ChannelKind::Unknown {
+            return Err(DomainError::UnknownMarkedVerified {
+                channel_id: self.id,
+            });
+        }
+        self.cloud_code = Some(trimmed.to_owned());
+        self.cloud_verified = cloud_verified;
+        Ok(self)
     }
 
     pub fn id(&self) -> &ChannelId {
@@ -222,8 +265,48 @@ impl Channel {
         self.lan_dp
     }
 
+    pub fn cloud_code(&self) -> Option<&str> {
+        self.cloud_code.as_deref()
+    }
+
     pub fn lan_verified(&self) -> bool {
         self.lan_verified
+    }
+
+    pub fn cloud_verified(&self) -> bool {
+        self.cloud_verified
+    }
+
+    /// Update LAN write verification without affecting cloud verification.
+    pub fn set_lan_verified(&mut self, verified: bool) -> Result<(), DomainError> {
+        if verified && self.lan_dp.is_none() {
+            return Err(DomainError::VerifiedWithoutLanDp {
+                channel_id: self.id.clone(),
+            });
+        }
+        if verified && self.kind == ChannelKind::Unknown {
+            return Err(DomainError::UnknownMarkedVerified {
+                channel_id: self.id.clone(),
+            });
+        }
+        self.lan_verified = verified;
+        Ok(())
+    }
+
+    /// Update cloud write verification without affecting LAN verification.
+    pub fn set_cloud_verified(&mut self, verified: bool) -> Result<(), DomainError> {
+        if verified && self.cloud_code.is_none() {
+            return Err(DomainError::VerifiedWithoutCloudCode {
+                channel_id: self.id.clone(),
+            });
+        }
+        if verified && self.kind == ChannelKind::Unknown {
+            return Err(DomainError::UnknownMarkedVerified {
+                channel_id: self.id.clone(),
+            });
+        }
+        self.cloud_verified = verified;
+        Ok(())
     }
 
     pub fn observed(&self) -> Option<&ObservedState> {
@@ -234,9 +317,19 @@ impl Channel {
         self.observed = Some(observed);
     }
 
-    /// Return whether writes are permitted on this channel.
+    /// Return whether local LAN writes are permitted on this channel.
     pub fn is_writable(&self) -> bool {
+        self.is_lan_writable()
+    }
+
+    /// Return whether local LAN writes are permitted on this channel.
+    pub fn is_lan_writable(&self) -> bool {
         self.kind == ChannelKind::Switch && self.lan_verified && self.lan_dp.is_some()
+    }
+
+    /// Return whether cloud writes are permitted on this channel.
+    pub fn is_cloud_writable(&self) -> bool {
+        self.kind == ChannelKind::Switch && self.cloud_verified && self.cloud_code.is_some()
     }
 }
 

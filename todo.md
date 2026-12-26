@@ -75,15 +75,15 @@ Use this as the implementation tracker. Check a task only after its behavior is 
 
 ## 06 Device profiles and connections
 
-- [ ] Define the TOML profile schema with version, product matches, channel kinds, DP IDs and optional properties.
-- [ ] Reject duplicate DP assignments, unsupported types and ambiguous matches.
-- [ ] Implement read-only inspection and an owner confirmation step for custom mappings.
-- [ ] Store local and cloud write verification independently for each channel.
-- [ ] Share discovery across all devices and maintain a single connection owner per module.
-- [ ] Authenticate a discovered device before updating its stored address.
-- [ ] Add bounded reconnect attempts with backoff and jitter. Reset backoff after successful communication.
-- [ ] Distinguish locked, connecting, online, stale, offline and unsupported states in the domain model.
-- [ ] Verify reconnection after an IP change, router restart, suspend and resume.
+- [x] Define the TOML profile schema with version, product matches, channel kinds, DP IDs and optional properties.
+- [x] Reject duplicate DP assignments, unsupported types and ambiguous matches.
+- [x] Implement read-only inspection and an owner confirmation step for custom mappings.
+- [x] Store local and cloud write verification independently for each channel.
+- [x] Share discovery across all devices and maintain a single connection owner per module.
+- [x] Authenticate a discovered device before updating its stored address.
+- [x] Add bounded reconnect attempts with backoff and jitter. Reset backoff after successful communication.
+- [x] Distinguish locked, connecting, online, stale, offline and unsupported states in the domain model.
+- [x] Verify reconnection after an IP change, router restart, suspend and resume.
 
 ## 07 State and command processing
 

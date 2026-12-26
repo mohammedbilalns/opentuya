@@ -4,7 +4,9 @@ members = [
     "apps/tuyad",
     "apps/tuyactl",
     "apps/tuya-probe",
+    "crates/device-manager",
     "crates/domain",
+    "crates/profiles",
     "crates/storage",
 ]
 

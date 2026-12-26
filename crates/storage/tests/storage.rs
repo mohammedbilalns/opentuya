@@ -372,3 +372,29 @@ fn failed_migration_rolls_back_and_newer_schema_is_refused() {
         })
     ));
 }
+
+#[test]
+fn stores_lan_and_cloud_verification_independently() {
+    let conn = open_migrated_memory();
+    conn.execute_batch(
+        "INSERT INTO users VALUES ('u1','Owner','local://tuyad','owner');
+         INSERT INTO homes (id,name,timezone,owner_id) VALUES ('h1','H1','UTC','u1');
+         INSERT INTO devices (home_id,id,vendor_id,name) VALUES ('h1','d1','v1','Dev1');
+         INSERT INTO channels (home_id,id,device_id,name,kind,lan_dp,cloud_code,lan_verified,cloud_verified)
+           VALUES ('h1','c1','d1','Light 1','switch',1,'switch_1',0,0);",
+    )
+    .expect("seed channel");
+
+    let h1 = HomeId::new("h1").expect("h1");
+    let c1 = ChannelId::new("c1").expect("c1");
+    tuya_storage::set_channel_lan_verified(&conn, &h1, &c1, true).expect("verify lan");
+    let v = tuya_storage::get_channel_verification(&conn, &h1, &c1).expect("read");
+    assert!(v.lan_verified);
+    assert!(!v.cloud_verified);
+
+    tuya_storage::set_channel_cloud_verified(&conn, &h1, &c1, true).expect("verify cloud");
+    tuya_storage::set_channel_lan_verified(&conn, &h1, &c1, false).expect("unverify lan");
+    let v2 = tuya_storage::get_channel_verification(&conn, &h1, &c1).expect("read 2");
+    assert!(!v2.lan_verified);
+    assert!(v2.cloud_verified);
+}

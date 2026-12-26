@@ -247,6 +247,8 @@ impl FakeAdapter {
             .get(device_id)
             .ok_or_else(|| AdapterError::UnknownDevice(device_id.clone()))?;
         match entry.device.state() {
+            ConnectionState::Locked => return Err(AdapterError::Locked(device_id.clone())),
+            ConnectionState::Connecting => return Err(AdapterError::Connecting(device_id.clone())),
             ConnectionState::Offline => return Err(AdapterError::Offline(device_id.clone())),
             ConnectionState::Unsupported => {
                 return Err(AdapterError::Unsupported(device_id.clone()));

@@ -49,6 +49,8 @@ pub enum AdapterError {
         channel_id: ChannelId,
     },
     Offline(DeviceId),
+    Locked(DeviceId),
+    Connecting(DeviceId),
     Unsupported(DeviceId),
     ReadOnlyChannel {
         device_id: DeviceId,
@@ -76,6 +78,8 @@ impl fmt::Display for AdapterError {
                 channel_id,
             } => write!(f, "unknown channel {channel_id} on device {device_id}"),
             Self::Offline(id) => write!(f, "device {id} is offline"),
+            Self::Locked(id) => write!(f, "device {id} credentials are locked"),
+            Self::Connecting(id) => write!(f, "device {id} is still connecting"),
             Self::Unsupported(id) => write!(f, "device {id} is unsupported"),
             Self::ReadOnlyChannel {
                 device_id,

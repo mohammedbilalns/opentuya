@@ -9,6 +9,7 @@ pub mod queries;
 pub mod removal;
 pub mod schema;
 pub mod secrets;
+pub mod verification;
 pub mod worker;
 
 pub use bootstrap::{
@@ -40,5 +41,9 @@ pub use schema::{
 pub use secrets::{
     KEYRING_SERVICE, KeyringState, LocalKey, OsSecretStore, SecretRef, SecretStore,
     SecretStoreError, UNLOCK_RETRY_ACTION,
+};
+pub use verification::{
+    ChannelVerification, get_channel_verification, set_channel_cloud_verified,
+    set_channel_lan_verified,
 };
 pub use worker::{DEFAULT_QUEUE_CAPACITY, DbWorker};
