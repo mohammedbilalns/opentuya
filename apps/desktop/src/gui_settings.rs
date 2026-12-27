@@ -15,18 +15,6 @@ pub fn build_settings_page(ctx: &UiCtx) -> (gtk::ScrolledWindow, AuditRows) {
 
     let appearance = section_group("Appearance", None);
 
-    let dark_row = plain_row("Dark theme", Some("Use dark colours across the app"));
-    let dark_sw = gtk::Switch::new();
-    dark_sw.set_active(*ctx.theme_dark.borrow());
-    dark_sw.set_valign(gtk::Align::Center);
-    let ctx_dark = ctx.clone();
-    dark_sw.connect_state_set(move |_, active| {
-        (ctx_dark.apply_theme)(active);
-        gtk::glib::Propagation::Proceed
-    });
-    dark_row.add_suffix(&dark_sw);
-    appearance.add(&dark_row);
-
     let contrast_row = plain_row(
         "High contrast",
         Some("Stronger outlines on buttons and preference rows"),

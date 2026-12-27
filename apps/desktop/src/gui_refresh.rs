@@ -37,13 +37,9 @@ pub struct WindowState {
     pub pages: Pages,
     pub selected_home: Rc<RefCell<Option<String>>>,
     pub room_filter: Rc<RefCell<String>>,
-    pub theme_dark: Rc<RefCell<bool>>,
     pub high_contrast: Rc<RefCell<bool>>,
-    pub updating_theme: Rc<RefCell<bool>>,
-    pub apply_theme: ToggleCallback,
     pub apply_contrast: ToggleCallback,
     pub refresh_btn: gtk::Button,
-    pub theme_btn: gtk::ToggleButton,
     pub window: gtk::glib::WeakRef<adw::ApplicationWindow>,
     pub client: IpcWorker,
     pub status_worker: IpcWorker,
@@ -205,14 +201,7 @@ impl WindowState {
         if !self.refresh_state.prefs_loaded.replace(true)
             && let Some(window) = self.window.upgrade()
         {
-            load_theme_prefs(
-                &snapshot,
-                &self.theme_dark,
-                &self.high_contrast,
-                &self.updating_theme,
-                &self.theme_btn,
-                &window,
-            );
+            load_theme_prefs(&snapshot, &self.high_contrast, &window);
         }
         self.pages.apply(Rc::new(snapshot), &home, |snapshot| {
             let weak = Rc::downgrade(self);
@@ -231,9 +220,7 @@ impl WindowState {
                     }
                 }),
                 room_filter: Rc::clone(&self.room_filter),
-                theme_dark: Rc::clone(&self.theme_dark),
                 high_contrast: Rc::clone(&self.high_contrast),
-                apply_theme: Rc::clone(&self.apply_theme),
                 apply_contrast: Rc::clone(&self.apply_contrast),
             }
         });

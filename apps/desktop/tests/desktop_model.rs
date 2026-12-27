@@ -30,6 +30,7 @@ fn screen_states_themes_narrow_layout_and_keyboard_focus_order() {
     win.section = ActiveSection::Inspector;
     let focus = win.focus_order();
     assert!(focus.starts_with(&["header.home_selector".to_owned()]));
+    assert!(!focus.contains(&"header.theme_toggle".to_owned()));
     assert!(focus.iter().any(|s| s.starts_with("channel.")));
 }
 

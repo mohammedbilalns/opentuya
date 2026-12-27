@@ -36,7 +36,6 @@ pub struct HeaderWidgets {
     pub status_label: gtk::Label,
     pub home_dropdown: gtk::DropDown,
     pub refresh_btn: gtk::Button,
-    pub theme_btn: gtk::ToggleButton,
 }
 
 pub fn build_header() -> HeaderWidgets {
@@ -49,22 +48,16 @@ pub fn build_header() -> HeaderWidgets {
     let refresh_btn = gtk::Button::from_icon_name("view-refresh-symbolic");
     refresh_btn.set_tooltip_text(Some("Refresh"));
     refresh_btn.set_valign(gtk::Align::Center);
-    let theme_btn = gtk::ToggleButton::new();
-    theme_btn.set_icon_name("weather-clear-symbolic");
-    theme_btn.set_tooltip_text(Some("Dark theme"));
-    theme_btn.set_valign(gtk::Align::Center);
 
     let header = adw::HeaderBar::new();
     header.set_title_widget(Some(&home_dropdown));
     header.pack_start(&status_label);
-    header.pack_end(&theme_btn);
     header.pack_end(&refresh_btn);
     HeaderWidgets {
         header,
         status_label,
         home_dropdown,
         refresh_btn,
-        theme_btn,
     }
 }
 

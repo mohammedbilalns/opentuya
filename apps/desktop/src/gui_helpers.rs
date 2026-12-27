@@ -26,9 +26,7 @@ pub struct UiCtx {
     pub refresh: VoidCallback,
     pub switch_tab: TabCallback,
     pub room_filter: Rc<RefCell<String>>,
-    pub theme_dark: Rc<RefCell<bool>>,
     pub high_contrast: Rc<RefCell<bool>>,
-    pub apply_theme: ToggleCallback,
     pub apply_contrast: ToggleCallback,
 }
 

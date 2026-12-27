@@ -218,7 +218,6 @@ impl WindowState {
         let mut order = vec![
             "header.home_selector".to_owned(),
             "header.connection_status".to_owned(),
-            "header.theme_toggle".to_owned(),
             "header.contrast_toggle".to_owned(),
             "sidebar.favourites".to_owned(),
             "sidebar.groups".to_owned(),

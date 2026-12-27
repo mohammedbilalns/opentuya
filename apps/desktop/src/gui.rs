@@ -35,7 +35,6 @@ pub(crate) fn build_main_window(
         status_label,
         home_dropdown,
         refresh_btn,
-        theme_btn,
     } = build_header();
     install_high_contrast_css();
 
@@ -68,9 +67,7 @@ pub(crate) fn build_main_window(
 
     let state = Rc::new_cyclic(|state: &Weak<WindowState>| {
         let selected_home = Rc::new(RefCell::new(None));
-        let theme_dark = Rc::new(RefCell::new(false));
         let high_contrast = Rc::new(RefCell::new(false));
-        let updating_theme = Rc::new(RefCell::new(false));
         let refresh: VoidCallback = {
             let state = state.clone();
             Rc::new(move || {
@@ -79,14 +76,11 @@ pub(crate) fn build_main_window(
                 }
             })
         };
-        let (apply_theme, apply_contrast) = wire_theme_controls(ThemeWiring {
+        let apply_contrast = wire_theme_controls(ThemeWiring {
             client: requests.clone(),
             selected_home: Rc::clone(&selected_home),
-            theme_dark: Rc::clone(&theme_dark),
             high_contrast: Rc::clone(&high_contrast),
-            updating_theme: Rc::clone(&updating_theme),
             refresh: Rc::clone(&refresh),
-            theme_btn: theme_btn.clone(),
             window: window.clone(),
             status_label: status_label.clone(),
         });
@@ -100,13 +94,9 @@ pub(crate) fn build_main_window(
             }),
             selected_home,
             room_filter: Rc::new(RefCell::new("all".to_owned())),
-            theme_dark,
             high_contrast,
-            updating_theme,
-            apply_theme,
             apply_contrast,
             refresh_btn: refresh_btn.clone(),
-            theme_btn,
             window: window.downgrade(),
             client: requests,
             status_worker,
