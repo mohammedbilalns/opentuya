@@ -1,8 +1,50 @@
 # opentuya
 
-Local-first Linux smart home controller workspace in safe Rust (`unsafe_code = "forbid"`).
+Local-first Linux smart home controller.
 
 > **Current status:** See [docs/release-status.md](docs/release-status.md). `tuyad` now runs the real SQLite-backed controller daemon (`~/.local/share/tuyad/tuyad.db`, OS keyring, Rustuya LAN discovery/probe/control, automation, sharing, optional cloud), and `tuya-desktop --features gtk` connects live to `tuyad` with **no demo/synthetic data** in the UI. All automated checks pass; 8-node Units A/B, live cloud/QR sync, and native Smart Life sharing remain pending/disabled.
+
+## Architecture Overview
+
+A single background daemon (`tuyad`) owns device connections, authorization, persistence, and state. The GTK desktop app, CLI, tray launcher, Waybar module, and Niri shortcuts are thin clients that talk to `tuyad` over a private Unix domain socket (`$XDG_RUNTIME_DIR/tuyad/control.sock`, peer-UID checked). Closing a window frees only desktop resources and leaves the daemon running.
+
+```mermaid
+flowchart TD
+    GTK["GTK desktop (tuya-desktop)"] --> IPC["Private Unix socket (v1 NDJSON)"]
+    CLI["CLI, Waybar, Niri (tuyactl)"] --> IPC
+    Tray["Tray launcher (tuya-tray)"] --> IPC
+    Web["Optional web / WS API (tuya-sharing)"] -.-> Cmd
+    Auto["Automation engine (tuya-automation)"] -.-> Cmd
+
+    IPC --> Cmd["Authorized commands & groups"]
+    IPC --> Refresh["Status, discovery & probe"]
+    IPC --> Read["Owner snapshot cache"]
+
+    Cmd --> DB["SQLite worker (tuyad.db, WAL)"]
+    Cmd --> Sched["Per-home, per-device scheduler"]
+    Refresh --> Sched
+    Refresh --> Scan["Shared LAN discovery scan"]
+
+    Sched --> Keys["OS Secret Service keyring"]
+    Keys --> LAN["Tuya LAN session pool"]
+    LAN -->|Commit per device| DB
+    Cloud["Optional cloud sync (disabled by default)"] -.-> DB
+
+    Read -->|Cache miss| DB
+    DB -->|After commit| Events["Latest snapshot per subscribed home"]
+    Events --> IPC
+```
+
+### Core design principles
+
+- **Single authoritative daemon:** One `tuyad` instance serializes operations per physical device, enforces bounded queues and deadlines, and manages reconnection.
+- **Confirmed vs. desired state:** Commands stay pending until a fresh matching device report confirms them. On timeout, `tuyad` queries current state first and records `unknown` rather than guessing or replaying uncertain LAN writes through the cloud.
+- **Verified mappings only:** Unknown properties stay read-only until their LAN data point mapping is explicitly verified. Discovery treats addresses as hints and authenticates each endpoint before updating stored state.
+- **Authorization at dispatch:** Requests, group expansions, and subscriptions are scoped to the authenticated home and principal. Permissions are rechecked before every device write; an unauthorized target rejects the entire group request.
+- **Local-first & private:** Full local control works without cloud services or a desktop session. State lives in SQLite (`WAL` mode) and device keys stay in the OS keyring with no plaintext fallback.
+- **Push-based state delivery:** Subscriptions deliver an initial snapshot plus cursor-tracked updates after commits without polling idle devices; slow readers resync cleanly from the latest snapshot.
+
+See [docs/architecture.md](docs/architecture.md) for the command sequence diagram, resource limits, IPC wire format, and sharing trust boundaries.
 
 ## Documentation
 
@@ -37,17 +79,6 @@ Local-first Linux smart home controller workspace in safe Rust (`unsafe_code = "
 - `crates/sharing` (`tuya-sharing`) — OIDC PKCE, opaque sessions, CSRF/rate limits, 6-role permissions, single-use invites, Axum HTTP/WebSocket API
 - `crates/tuya-cloud` (`tuya-cloud`) — isolated disabled-by-default multi-account/region cloud sync and gated native Smart Life sharing
 
-`Cargo.lock` is intentionally tracked for reproducible application builds.
-
-## Toolchain and Supported Linux Targets
-
-The Rust toolchain is pinned in [rust-toolchain.toml](rust-toolchain.toml) (`1.95.0`, components `rustfmt` and `clippy`, `minimal` profile).
-
-| Target triple | Tier | CI coverage |
-|---|---|---|
-| `x86_64-unknown-linux-gnu` | Primary | Formatting, Clippy, tests, release build |
-| `aarch64-unknown-linux-gnu` | Secondary | Cross-target `cargo check --no-default-features` |
-
 ## Prerequisites
 
 ### 1. System packages
@@ -60,8 +91,6 @@ sudo pacman -S --needed base-devel git pkgconf rustup
 sudo pacman -S --needed gtk4 libadwaita
 # Optional: OS credential store (Secret Service), Waybar, desktop file validator
 sudo pacman -S --needed libsecret waybar desktop-file-utils
-# Optional: aarch64 cross-check linker (CI)
-sudo pacman -S --needed aarch64-linux-gnu-gcc
 ```
 
 **Debian / Ubuntu:**
@@ -70,21 +99,13 @@ sudo pacman -S --needed aarch64-linux-gnu-gcc
 sudo apt install build-essential git pkg-config curl
 # Optional: GTK4/Libadwaita desktop GUI
 sudo apt install libgtk-4-dev libadwaita-1-dev
-# Optional: cross-check linker
-sudo apt install gcc-aarch64-linux-gnu
 ```
 
 SQLite is bundled via `rusqlite` (`features = ["bundled"]`), so no system `libsqlite3-dev` is required.
 
 ### 2. Rust toolchain
 
-Install `rustup` (if not installed by your distro) and pull the pinned toolchain automatically from [rust-toolchain.toml](rust-toolchain.toml):
-
-```sh
-rustup toolchain install 1.95.0 --component rustfmt,clippy --profile minimal
-# Or, inside the repo, rustup picks up rust-toolchain.toml automatically:
-rustc --version
-```
+Install `rustup` if it is not provided by your distro. Building inside this repository automatically selects the toolchain defined in [rust-toolchain.toml](rust-toolchain.toml).
 
 ## Clone the Repository
 
@@ -93,9 +114,7 @@ git clone https://github.com/mohammedbilalns/opentuya.git
 cd opentuya
 ```
 
-## Manual Compilation
-
-Use `--frozen` (or `--locked`) if you want Cargo to fail rather than modify `Cargo.lock`.
+## Building
 
 ### Release build (recommended for installation)
 
@@ -125,18 +144,11 @@ cargo build -p tuyad --no-default-features --release
 cargo build -p tuyad --features desktop,sharing,cloud --release
 ```
 
-### Debug builds (development)
+### Debug builds
 
 ```sh
 cargo build --workspace
 cargo build -p tuya-desktop --features gtk
-```
-
-### Secondary target check (`aarch64-unknown-linux-gnu`)
-
-```sh
-rustup target add aarch64-unknown-linux-gnu
-cargo check --target aarch64-unknown-linux-gnu -p tuyad --no-default-features
 ```
 
 ## Installation
@@ -251,7 +263,7 @@ makepkg -si
 ```sh
 tuyad --version
 tuyad --check
-# Start the real SQLite-backed controller daemon on $XDG_RUNTIME_DIR/tuyad/tuyad.sock:
+# Start the real SQLite-backed controller daemon on $XDG_RUNTIME_DIR/tuyad/control.sock:
 tuyad
 tuyad --socket /tmp/tuyad-dev/tuyad.sock --db /tmp/tuyad-dev/tuyad.db
 # Optional simulated fixture server (for CLI/IPC development only):
@@ -368,31 +380,10 @@ source /usr/share/bash-completion/completions/tuyactl       # system-wide instal
 | Config directory | `$XDG_CONFIG_HOME/tuyad` (`~/.config/tuyad`) | `0700` |
 | Data directory | `$XDG_DATA_HOME/tuyad` (`~/.local/share/tuyad`) | `0700` |
 | SQLite database | `~/.local/share/tuyad/tuyad.db` (`WAL` mode) | `0600` |
-| Runtime Unix socket | `$XDG_RUNTIME_DIR/tuyad/tuyad.sock` | `0600` in `0700` dir |
+| Runtime Unix socket | `$XDG_RUNTIME_DIR/tuyad/control.sock` | `0600` in `0700` dir |
 | Device local keys | OS Secret Service (`keyring` crate) | Keyring-protected (no plaintext fallback) |
 
 Symlinks and group/world-accessible modes (`mode & 0o077 != 0`) are rejected at startup.
-
-## Testing and Quality Checks
-
-```sh
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo clippy -p tuya-desktop --features gtk --all-targets -- -D warnings
-cargo test --workspace
-cargo build -p tuyad --no-default-features
-cargo build -p tuyad --features desktop,sharing,cloud
-cargo build --workspace --release
-```
-
-Run the in-memory simulator and the SQLite-backed eight-channel loopback benchmark in release mode. Both use synthetic devices.
-
-```sh
-cargo test -p tuya-device-manager --release --test perf_bench -- --nocapture
-TMPDIR="$PWD/target" cargo test -p tuyad --release group_batches_multiple -- --nocapture
-```
-
-Set `TUYAD_TEST_SECRETS` (comma-separated) to extend the canary secret list checked by `crates/domain/tests/secret_leak.rs`.
 
 ## Backup, Restore, Upgrades, and Uninstall
 
