@@ -158,14 +158,19 @@ cargo check --target aarch64-unknown-linux-gnu -p tuyad --no-default-features
 ./scripts/install.sh --install-rustup   # non-interactive rustup setup if missing
 ```
 
-To remove the installed files while keeping household data and OS keyring credentials intact, run [scripts/uninstall.sh](scripts/uninstall.sh):
+The installer runs `tuyad --check` before copying binaries. It leaves service activation to you. For an upgrade, [stop the old service and back up your database](docs/operations.md#upgrades-and-service-migration) first. Follow the printed restart commands to load the new binary and apply migration 006. A headless installation keeps the command-line desktop client and omits the graphical launcher.
+
+Run [scripts/uninstall.sh](scripts/uninstall.sh) with the same mode and prefix you installed. It preserves household data and OS keyring credentials.
 
 ```sh
 ./scripts/uninstall.sh            # user-local install
 ./scripts/uninstall.sh --system   # system-wide /usr install
+./scripts/uninstall.sh --prefix /opt/opentuya  # custom user install
 ```
 
 ### Manual installation options
+
+The packaged daemon unit uses the systemd 256 `%D` user data directory specifier. On older releases use the install script, which supplies a compatible data path.
 
 Choose one of the three methods below after cloning and building manually.
 
@@ -208,9 +213,9 @@ install -Dm755 target/release/tuya-probe ~/.local/bin/tuya-probe   # optional
 
 # Install user systemd units pointed at ~/.local/bin
 mkdir -p ~/.config/systemd/user
-sed "s|/usr/bin/|%h/.local/bin/|g" packaging/systemd/tuyad.service \
+sed "s|^ExecStart=/usr/bin/|ExecStart=%h/.local/bin/|" packaging/systemd/tuyad.service \
   > ~/.config/systemd/user/tuyad.service
-sed "s|/usr/bin/|%h/.local/bin/|g" packaging/systemd/tuya-tray.service \
+sed "s|^ExecStart=/usr/bin/|ExecStart=%h/.local/bin/|" packaging/systemd/tuya-tray.service \
   > ~/.config/systemd/user/tuya-tray.service
 
 # Desktop entry (pointed at ~/.local/bin), icon, and bash completion

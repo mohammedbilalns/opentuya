@@ -54,31 +54,38 @@ run_rm() {
   fi
 }
 
-BIN_DIR="${PREFIX}/bin"
-if [[ "$MODE" == "system" ]]; then
-  UNIT_DIR="${PREFIX}/lib/systemd/user"
-  APP_DIR="${PREFIX}/share/applications"
-  ICON_DIR="${PREFIX}/share/icons/hicolor/scalable/apps"
-  COMP_DIR="${PREFIX}/share/bash-completion/completions"
-else
-  UNIT_DIR="${XDG_CONFIG_HOME:-${HOME}/.config}/systemd/user"
-  APP_DIR="${XDG_DATA_HOME:-${HOME}/.local/share}/applications"
-  ICON_DIR="${XDG_DATA_HOME:-${HOME}/.local/share}/icons/hicolor/scalable/apps"
-  COMP_DIR="${XDG_DATA_HOME:-${HOME}/.local/share}/bash-completion/completions"
-fi
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/install-layout.sh"
 
 echo "==> Removing OpenTuya files from ${PREFIX}"
-run_rm \
-  "${BIN_DIR}/tuyad" \
-  "${BIN_DIR}/tuyactl" \
-  "${BIN_DIR}/tuya-tray" \
-  "${BIN_DIR}/tuya-desktop" \
-  "${BIN_DIR}/tuya-probe" \
-  "${UNIT_DIR}/tuyad.service" \
-  "${UNIT_DIR}/tuya-tray.service" \
-  "${APP_DIR}/dev.opentuya.Desktop.desktop" \
-  "${ICON_DIR}/dev.opentuya.Desktop.svg" \
-  "${COMP_DIR}/tuyactl"
+reload=0
+for binary in tuya-tray tuyad; do
+  unit="$binary.service"
+  file="$UNIT_DIR/$unit"
+  if ! targets_prefix "$file" ExecStart "$binary"; then
+    continue
+  fi
+
+  # Stop only the selected installation, and only in the caller's own session.
+  if command -v systemctl >/dev/null 2>&1 &&
+     [[ -n "${XDG_RUNTIME_DIR:-}" ]] &&
+     [[ "$(systemctl --user show "$unit" -p FragmentPath --value 2>/dev/null)" == "$file" ]]; then
+    systemctl --user disable --now "$unit"
+    reload=1
+  fi
+  run_rm "$file"
+done
+
+if targets_prefix "$LAUNCHER" Exec tuya-desktop; then
+  run_rm "$LAUNCHER" "$ICON"
+fi
+# Another custom user install may now own the shared XDG completion.
+if [[ ! -e "$UNIT_DIR/tuyad.service" ]]; then
+  run_rm "$COMP_DIR/tuyactl"
+fi
+run_rm "$BIN_DIR/tuyad" "$BIN_DIR/tuyactl" "$BIN_DIR/tuya-tray" "$BIN_DIR/tuya-desktop" "$BIN_DIR/tuya-probe"
+if [[ $reload -eq 1 ]]; then
+  systemctl --user daemon-reload
+fi
 
 echo "Done. Household data was preserved:"
 echo "  ${XDG_DATA_HOME:-${HOME}/.local/share}/tuyad"

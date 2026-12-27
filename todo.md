@@ -267,7 +267,7 @@ Use this as the implementation tracker. Check a task only after its behavior is 
 - [ ] Evaluate a Flatpak desktop client separately. Verify narrow IPC access to the host daemon before offering it.
 - [x] Document backup, restore, key replacement, data export and service migration.
 - [x] Test an upgrade from a populated older schema with a matching binary and database rollback path.
-- [ ] Verify uninstall behavior preserves household data unless explicit removal is requested.
+- [x] Verify [script uninstall](scripts/test-install.sh) preserves household data, SQLite sidecars and configuration in temporary XDG directories.
 - [x] Review dependencies and licenses, publish required attribution and record artifact checksums.
 
 ## 22 Final release decision

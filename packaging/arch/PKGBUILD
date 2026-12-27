@@ -5,11 +5,9 @@ pkgrel=1
 pkgdesc='Local-first Rust smart home controller daemon, CLI, and optional desktop/tray clients'
 arch=('x86_64' 'aarch64')
 license=('MIT' 'Apache-2.0')
-depends=('glibc' 'gcc-libs')
-makedepends=('cargo')
+depends=('glibc' 'gcc-libs' 'curl' 'gtk4>=4.14' 'libadwaita>=1.5')
+makedepends=('cargo' 'pkgconf')
 optdepends=(
-  'gtk4: optional GTK4 desktop window (build with --features gtk)'
-  'libadwaita: optional Libadwaita desktop shell'
   'libsecret: OS credential storage via Secret Service'
   'waybar: event-driven panel widget'
 )
@@ -19,9 +17,7 @@ sha256sums=('SKIP')
 build() {
   cd "${srcdir}/${pkgname}-${pkgver}"
   export CARGO_TARGET_DIR=target
-  cargo build --frozen --release --workspace
-  cargo build --frozen --release -p tuyad --features sharing,cloud
-  cargo build --frozen --release -p tuya-desktop --features gtk
+  cargo build --frozen --release --workspace --features tuyad/sharing,tuyad/cloud,tuya-desktop/gtk
 }
 
 package() {

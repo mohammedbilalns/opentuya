@@ -135,6 +135,9 @@ ensure_rust() {
     fi
   fi
 
+  if rustup run "${REQUIRED_RUST}" cargo --version >/dev/null 2>&1; then
+    return
+  fi
   echo "==> Ensuring Rust ${REQUIRED_RUST} toolchain"
   rustup toolchain install "${REQUIRED_RUST}" --component rustfmt,clippy --profile minimal
 }
@@ -149,16 +152,32 @@ install_file() {
 }
 
 install_rewritten() {
-  local src="$1" dst="$2" bin_repl="$3"
-  local tmp
+  local src="$1" dst="$2" tmp line
   tmp="$(mktemp)"
-  sed "s|/usr/bin/|${bin_repl}|g" "$src" > "$tmp"
+  while IFS= read -r line; do
+    case "$line" in
+      ExecStart=/usr/bin/*|Exec=/usr/bin/*)
+        printf '%s="%s/%s"\n' "${line%%=*}" "$BIN_DIR" "${line##*/}" ;;
+      *)
+        printf '%s\n' "${line//%D/"$data_root"}" ;;
+    esac
+  done < "$src" > "$tmp"
   install_file 644 "$tmp" "$dst"
   rm -f "$tmp"
 }
 
-if [[ "$MODE" == "system" && "$PREFIX" == "${HOME}/.local" ]]; then
-  PREFIX="/usr"
+source "$REPO_ROOT/scripts/install-layout.sh"
+
+# User-unit %D expands to XDG_DATA_HOME on systemd 256 and later.
+data_root='%D'
+if command -v systemctl >/dev/null 2>&1; then
+  read -r _ version _ < <(systemctl --version)
+  if [[ $version =~ ^[0-9]+$ && $version -lt 256 ]]; then
+    data_root='%h/.local/share'
+    if [[ "$MODE" == user && -n "${XDG_DATA_HOME:-}" ]]; then
+      data_root="$XDG_DATA_HOME"
+    fi
+  fi
 fi
 
 if [[ $SKIP_DEPS -eq 0 ]]; then
@@ -166,44 +185,35 @@ if [[ $SKIP_DEPS -eq 0 ]]; then
 fi
 ensure_rust
 
-echo "==> Building OpenTuya workspace in release mode"
-(
-  cd "$REPO_ROOT"
-  cargo build --locked --workspace --release
-  echo "==> Building tuyad with sharing and cloud features"
-  cargo build --locked -p tuyad --features sharing,cloud --release
-  if [[ $WITH_GTK -eq 1 ]]; then
-    echo "==> Building tuya-desktop with GTK4/Libadwaita"
-    cargo build --locked -p tuya-desktop --features gtk --release
-  fi
-)
-
-BIN_DIR="${PREFIX}/bin"
-if [[ "$MODE" == "system" ]]; then
-  UNIT_DIR="${PREFIX}/lib/systemd/user"
-  APP_DIR="${PREFIX}/share/applications"
-  ICON_DIR="${PREFIX}/share/icons/hicolor/scalable/apps"
-  COMP_DIR="${PREFIX}/share/bash-completion/completions"
-  UNIT_BIN_REPL="${BIN_DIR}/"
-  DESKTOP_BIN_REPL="${BIN_DIR}/"
-else
-  UNIT_DIR="${XDG_CONFIG_HOME:-${HOME}/.config}/systemd/user"
-  APP_DIR="${XDG_DATA_HOME:-${HOME}/.local/share}/applications"
-  ICON_DIR="${XDG_DATA_HOME:-${HOME}/.local/share}/icons/hicolor/scalable/apps"
-  COMP_DIR="${XDG_DATA_HOME:-${HOME}/.local/share}/bash-completion/completions"
-  UNIT_BIN_REPL="${BIN_DIR}/"
-  DESKTOP_BIN_REPL="${BIN_DIR}/"
+features="tuyad/sharing,tuyad/cloud"
+if [[ $WITH_GTK -eq 1 ]]; then
+  features+=",tuya-desktop/gtk"
 fi
+echo "==> Building release binaries with $features"
+cd "$REPO_ROOT"
+target_dir="${CARGO_TARGET_DIR:-$REPO_ROOT/target}"
+cargo +"${REQUIRED_RUST}" build --locked --workspace --release --features "$features" --target-dir "$target_dir"
+release_dir="$target_dir/release"
+"$release_dir/tuyad" --check
 
 echo "==> Installing binaries to ${BIN_DIR}"
 for bin in tuyad tuyactl tuya-tray tuya-desktop tuya-probe; do
-  install_file 755 "${REPO_ROOT}/target/release/${bin}" "${BIN_DIR}/${bin}"
+  install_file 755 "${release_dir}/${bin}" "${BIN_DIR}/${bin}"
 done
 
-install_rewritten "${REPO_ROOT}/packaging/systemd/tuyad.service" "${UNIT_DIR}/tuyad.service" "$UNIT_BIN_REPL"
-install_rewritten "${REPO_ROOT}/packaging/systemd/tuya-tray.service" "${UNIT_DIR}/tuya-tray.service" "$UNIT_BIN_REPL"
-install_rewritten "${REPO_ROOT}/packaging/desktop/dev.opentuya.Desktop.desktop" "${APP_DIR}/dev.opentuya.Desktop.desktop" "$DESKTOP_BIN_REPL"
-install_file 644 "${REPO_ROOT}/packaging/desktop/dev.opentuya.Desktop.svg" "${ICON_DIR}/dev.opentuya.Desktop.svg"
+install_rewritten "${REPO_ROOT}/packaging/systemd/tuyad.service" "${UNIT_DIR}/tuyad.service"
+install_rewritten "${REPO_ROOT}/packaging/systemd/tuya-tray.service" "${UNIT_DIR}/tuya-tray.service"
+if [[ $WITH_GTK -eq 1 ]]; then
+  install_rewritten "${REPO_ROOT}/packaging/desktop/dev.opentuya.Desktop.desktop" "$LAUNCHER"
+  install_file 644 "${REPO_ROOT}/packaging/desktop/dev.opentuya.Desktop.svg" "$ICON"
+elif targets_prefix "$LAUNCHER" Exec tuya-desktop; then
+  # Remove a previous GTK launcher when switching this installation to headless.
+  if [[ "$MODE" == system ]]; then
+    run_priv rm -f -- "$LAUNCHER" "$ICON"
+  else
+    rm -f -- "$LAUNCHER" "$ICON"
+  fi
+fi
 install_file 644 "${REPO_ROOT}/packaging/completions/tuyactl.bash" "${COMP_DIR}/tuyactl"
 
 if command -v update-desktop-database >/dev/null 2>&1; then
@@ -230,6 +240,8 @@ if [[ ":$PATH:" != *":${BIN_DIR}:"* ]]; then
 fi
 echo "Next steps:"
 echo "  systemctl --user daemon-reload"
-echo "  systemctl --user enable --now tuyad.service"
-echo "  ${BIN_DIR}/tuya-desktop"
-echo "  ${BIN_DIR}/tuyad --check"
+echo "  systemctl --user enable tuyad.service"
+echo "  systemctl --user restart tuyad.service"
+if [[ $WITH_GTK -eq 1 ]]; then
+  printf '  %q/tuya-desktop\n' "$BIN_DIR"
+fi

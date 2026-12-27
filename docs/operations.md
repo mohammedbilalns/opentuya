@@ -28,13 +28,19 @@ The daemon is the sole database writer (`~/.local/share/tuyad/tuyad.db` with `06
 
 ## Upgrades and service migration
 
-1. Stop the user service cleanly (`systemctl --user stop tuyad.service`; `SIGTERM` timeout is `15s`).
+1. Stop the user service with `systemctl --user stop tuyad.service`. The daemon allows 15 seconds for active clients to finish after SIGTERM. The packaged unit allows 25 seconds for the entire shutdown.
 2. Take a backup snapshot with the current binary before upgrading.
-3. Install the new binaries and units from [packaging/arch/PKGBUILD](../packaging/arch/PKGBUILD) and [packaging/systemd/](../packaging/systemd/).
+3. Install the binaries and units with [scripts/install.sh](../scripts/install.sh) or the [Arch package](../packaging/arch/PKGBUILD). Run `systemctl --user daemon-reload`.
 4. Start `tuyad.service`. Startup refuses databases with a `user_version` newer than the binary supports and rolls back failed forward migrations atomically (`BEGIN IMMEDIATE` ... `ROLLBACK`).
 5. On failure, keep the previous binary and backup snapshot, restore into a separate directory, verify integrity, and switch paths only after validation.
 
+The unit keeps `ProtectSystem=strict` and grants write access to the three private `tuyad` directories for data, configuration and the runtime socket. The database and its `.lock` file share the data directory. On systemd before 256, the installer uses the default `%h/.local/share` for system-wide installs. For a custom `XDG_DATA_HOME` on these releases, use a user installation.
+
 ## Uninstall behavior
+
+Run [scripts/uninstall.sh](../scripts/uninstall.sh) with the original prefix and installation mode. When the caller's user manager reports a matching service file, the script disables and stops that service before removing it. Stop manually launched daemons separately. On shared systems, other users must stop their own instances. The script leaves the database, SQLite sidecars, lock file, configuration and credentials intact.
+
+Run `./scripts/test-install.sh` from a checkout with build dependencies to test a custom prefix, a GTK-to-headless upgrade and uninstall in temporary XDG directories. This test substitutes a local systemctl recorder to avoid affecting running services.
 
 [packaging/arch/PKGBUILD](../packaging/arch/PKGBUILD) installs only system package files (`/usr/bin/tuyad`, `/usr/bin/tuyactl`, `/usr/bin/tuya-tray`, `/usr/bin/tuya-desktop`, systemd user units, desktop entry, SVG icon, bash completions, and docs/examples). Removing the package does **not** delete `~/.local/share/tuyad` or `~/.config/tuyad` or OS keyring entries unless the user removes them explicitly.
 

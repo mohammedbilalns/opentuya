@@ -8,11 +8,14 @@ StartLimitBurst=5
 
 [Service]
 Type=simple
+# Prepare only the private XDG directories before applying the read-only sandbox.
+ExecStartPre=+/usr/bin/mkdir -p -m 0700 "%D/tuyad" "%E/tuyad" "%t/tuyad"
+ReadWritePaths="%D/tuyad" "%E/tuyad" "%t/tuyad"
 ExecStart=/usr/bin/tuyad
 Restart=on-failure
 RestartSec=3s
 KillSignal=SIGTERM
-TimeoutStopSec=15s
+TimeoutStopSec=25s
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
