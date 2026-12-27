@@ -32,6 +32,9 @@ jobs:
       - name: Clippy (tuyad minimal core)
         run: cargo clippy -p tuyad --no-default-features --all-targets --locked -- -D warnings
 
+      - name: Install GTK4 and Libadwaita build dependencies
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libgtk-4-dev libadwaita-1-dev
+
       - name: Clippy (all features)
         run: cargo clippy --workspace --all-features --all-targets --locked -- -D warnings
 
