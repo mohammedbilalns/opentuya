@@ -1,4 +1,5 @@
 mod backend;
+mod backend_automation;
 mod backend_cloud;
 mod backend_discovery;
 mod backend_discovery_scan;
@@ -31,6 +32,7 @@ mod maintenance;
 mod metrics;
 mod ops_core;
 mod ops_extra;
+mod ops_inspect;
 mod snapshot_cache;
 
 use backend::{RealDaemon, compiled_features};

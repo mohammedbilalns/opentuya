@@ -135,6 +135,7 @@ impl RealDaemon {
             "ui.snapshot" => self.cached_snapshot(req).await,
             "channel.set" => self.op_channel_set(req).await,
             "group.set" => self.op_group_set(req).await,
+            "automation.run" => self.op_automation_run(req).await,
             _ => {
                 let mut evict = None;
                 if matches!(

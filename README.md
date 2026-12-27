@@ -288,13 +288,19 @@ tuyad --serve-fixtures --socket /tmp/tuyad-dev/tuyad.sock
 Exit codes: `0` confirmed success, `1` execution failure, `2` invalid input (including ambiguous display names), `3` partial or uncertain outcome.
 
 ```sh
+tuyactl -h
 tuyactl --version
 tuyactl --fixtures
+tuyactl list                         # homes, rooms, devices, channels, groups, automations
+tuyactl list devices                 # or: device list | channel list | room list | group list | automation list
 tuyactl discover
 tuyactl --home h1 status
 tuyactl --home h1 --json device inspect dev_eight_01
 tuyactl --home h1 channel set ch_porch on --expected-revision 1 --id req_demo_1
 tuyactl --home h1 group set evening-lights off
+tuyactl automation preview auto_1
+tuyactl automation run auto_1        # add --dry-run to simulate without touching devices
+tuyactl automation pause auto_1      # or: resume | runs | stop <on|off>
 tuyactl --home h1 watch --count 5
 tuyactl --home h1 watch --waybar
 ```

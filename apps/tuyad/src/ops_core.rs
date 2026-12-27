@@ -661,7 +661,7 @@ fn query_rooms(core: &DaemonCore, home_id: &str) -> Vec<Value> {
     .unwrap_or_default()
 }
 
-fn query_devices(core: &DaemonCore, home_id: &str) -> Vec<Value> {
+pub(crate) fn query_devices(core: &DaemonCore, home_id: &str) -> Vec<Value> {
     let Ok(mut stmt) = core.conn.prepare(
         "SELECT id, vendor_id, name, product_id, protocol, host_hint, key_ref IS NOT NULL, last_seen_ms
          FROM devices WHERE home_id = ?1 ORDER BY name, id;",
@@ -685,7 +685,7 @@ fn query_devices(core: &DaemonCore, home_id: &str) -> Vec<Value> {
     .unwrap_or_default()
 }
 
-fn query_channels(core: &DaemonCore, home_id: &str, owner_id: &str) -> Vec<Value> {
+pub(crate) fn query_channels(core: &DaemonCore, home_id: &str, owner_id: &str) -> Vec<Value> {
     let Ok(mut stmt) = core.conn.prepare(
         "SELECT c.id, c.device_id, d.name, c.room_id, r.name, c.name, c.kind, c.lan_dp, c.cloud_code,
                 c.lan_verified, c.cloud_verified, o.value_json, o.observed_ms, o.revision,

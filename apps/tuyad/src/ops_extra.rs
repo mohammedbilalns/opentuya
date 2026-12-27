@@ -5,8 +5,8 @@ use rusqlite::params;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use tuya_automation::{
-    Action, ActionExecutor, ActionOutcome, Automation, AutomationKind, ExecutionRequest, Trigger,
-    TriggerKind, list_runs, preview_scene, save_automation, set_paused,
+    Action, Automation, AutomationKind, Trigger, TriggerKind, list_runs, preview_scene,
+    save_automation, set_paused,
 };
 use tuya_domain::{ChannelId, HomeId, PropertyValue, UserId};
 use tuya_ipc::{ErrorCode, IpcRequest, error_frame};
@@ -23,21 +23,6 @@ fn parse_home(req: &IpcRequest, fallback: &str) -> Result<HomeId, (ErrorCode, St
         .or_else(|| str_field(req, "home_id"))
         .unwrap_or(fallback);
     HomeId::new(raw.to_owned()).map_err(|e| (ErrorCode::InvalidValue, e.to_string()))
-}
-
-struct NoopExecutor {
-    note: String,
-}
-
-impl ActionExecutor for NoopExecutor {
-    fn execute_action(
-        &mut self,
-        _request_id: &str,
-        _channel_id: &ChannelId,
-        _desired: &PropertyValue,
-    ) -> (ActionOutcome, String) {
-        (ActionOutcome::Unknown, self.note.clone())
-    }
 }
 
 pub fn automation_save(core: &mut DaemonCore, req: &IpcRequest) -> Value {
@@ -164,49 +149,6 @@ pub fn automation_preview(core: &DaemonCore, req: &IpcRequest) -> Value {
             }),
         ),
         Err(e) => error_frame(Some(&req.id), ErrorCode::NotFound, e.to_string()),
-    }
-}
-
-pub fn automation_run(core: &mut DaemonCore, req: &IpcRequest) -> Value {
-    let Ok(home_id) = parse_home(req, &core.default_home_id) else {
-        return error_frame(Some(&req.id), ErrorCode::InvalidValue, "invalid home id");
-    };
-    let Some(id) = str_field(req, "automation_id") else {
-        return error_frame(
-            Some(&req.id),
-            ErrorCode::InvalidValue,
-            "automation_id required",
-        );
-    };
-    let dry_run = req
-        .payload
-        .as_ref()
-        .and_then(|p| p.get("dry_run"))
-        .and_then(Value::as_bool)
-        .unwrap_or(true);
-    let mut exec = NoopExecutor {
-        note: "queued via local UI; verify device state after LAN dispatch".to_owned(),
-    };
-    let run_req = ExecutionRequest {
-        home_id,
-        automation_id: id.to_owned(),
-        occurrence_key: req.id.clone(),
-        now_ms: now_ms(),
-        chain_depth: 0,
-        dry_run,
-    };
-    match core
-        .automation_engine
-        .execute(&core.conn, &run_req, &mut exec)
-    {
-        Ok(run) => ok_frame(
-            &req.id,
-            json!({
-                "run_id": run.id, "status": format!("{:?}", run.status),
-                "dry_run": run.dry_run, "detail": run.detail, "results": run.results,
-            }),
-        ),
-        Err(e) => error_frame(Some(&req.id), ErrorCode::InvalidValue, e.to_string()),
     }
 }
 

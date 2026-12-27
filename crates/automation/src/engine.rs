@@ -10,6 +10,14 @@ use std::collections::HashMap;
 use tuya_domain::{ChannelId, HomeId, PropertyValue};
 use tuya_storage::list_authorized_channels;
 
+/// Outcome of validating and reserving an automation execution before dispatching actions.
+pub enum PreparedRun {
+    /// Execution short-circuited (paused, cooldown, unmet condition, chain limit, or dry run).
+    Finished(RunRecord),
+    /// Actions are reserved in the queue and ready to dispatch through the command service.
+    Ready(Automation),
+}
+
 /// Executes scenes and rules with bounded queueing, deduplication, and creator auth rechecks.
 pub struct AutomationEngine {
     queue_capacity: usize,
@@ -44,6 +52,32 @@ impl AutomationEngine {
         req: &ExecutionRequest,
         executor: &mut dyn ActionExecutor,
     ) -> Result<RunRecord, AutomationError> {
+        let auto = match self.prepare_run(conn, req)? {
+            PreparedRun::Finished(record) => return Ok(record),
+            PreparedRun::Ready(auto) => auto,
+        };
+        let mut results = Vec::with_capacity(auto.actions.len());
+        for (position, action) in auto.actions.iter().enumerate() {
+            let action_req = format!("auto:{}:{}:{position}", auto.id, req.occurrence_key);
+            let (outcome, detail) =
+                executor.execute_action(&action_req, &action.channel_id, &action.desired);
+            results.push(ActionResult {
+                position,
+                channel_id: action.channel_id.clone(),
+                desired: action.desired.clone(),
+                outcome,
+                detail,
+            });
+        }
+        self.finish_run(conn, req, auto.actions.len(), results)
+    }
+
+    /// Validate guards and reserve queue capacity for an automation execution.
+    pub fn prepare_run(
+        &mut self,
+        conn: &Connection,
+        req: &ExecutionRequest,
+    ) -> Result<PreparedRun, AutomationError> {
         if self.global_stopped {
             return Err(AutomationError::GlobalStopActive);
         }
@@ -57,7 +91,9 @@ impl AutomationEngine {
             ));
         }
         if auto.paused {
-            return self.record_run(conn, req, RunStatus::Skipped, "paused", Vec::new());
+            return self
+                .record_run(conn, req, RunStatus::Skipped, "paused", Vec::new())
+                .map(PreparedRun::Finished);
         }
         if req.chain_depth > auto.max_chain_depth {
             let _ = self.record_run(
@@ -76,7 +112,9 @@ impl AutomationEngine {
             && let Some(last_ms) = last_executed_ms(conn, &req.home_id, &auto.id)?
             && req.now_ms.saturating_sub(last_ms) < auto.cooldown_ms
         {
-            return self.record_run(conn, req, RunStatus::Skipped, "cooldown active", Vec::new());
+            return self
+                .record_run(conn, req, RunStatus::Skipped, "cooldown active", Vec::new())
+                .map(PreparedRun::Finished);
         }
         if let Some(reason) = unauthorized_reason(conn, &auto, req.now_ms)? {
             disable_automation(conn, &req.home_id, &auto.id)?;
@@ -87,7 +125,9 @@ impl AutomationEngine {
             });
         }
         if let Some(reason) = unmet_condition(conn, &auto, req.now_ms)? {
-            return self.record_run(conn, req, RunStatus::Skipped, &reason, Vec::new());
+            return self
+                .record_run(conn, req, RunStatus::Skipped, &reason, Vec::new())
+                .map(PreparedRun::Finished);
         }
         if req.dry_run {
             let planned = auto
@@ -102,7 +142,9 @@ impl AutomationEngine {
                     detail: "dry run".to_owned(),
                 })
                 .collect();
-            return self.record_run(conn, req, RunStatus::Succeeded, "dry run", planned);
+            return self
+                .record_run(conn, req, RunStatus::Succeeded, "dry run", planned)
+                .map(PreparedRun::Finished);
         }
         if self.queued_actions.saturating_add(auto.actions.len()) > self.queue_capacity {
             return Err(AutomationError::QueueFull {
@@ -111,24 +153,22 @@ impl AutomationEngine {
         }
 
         self.queued_actions = self.queued_actions.saturating_add(auto.actions.len());
-        let mut results = Vec::with_capacity(auto.actions.len());
-        let mut ok_count = 0usize;
-        for (position, action) in auto.actions.iter().enumerate() {
-            let action_req = format!("auto:{}:{}:{position}", auto.id, req.occurrence_key);
-            let (outcome, detail) =
-                executor.execute_action(&action_req, &action.channel_id, &action.desired);
-            if outcome == ActionOutcome::Confirmed {
-                ok_count += 1;
-            }
-            results.push(ActionResult {
-                position,
-                channel_id: action.channel_id.clone(),
-                desired: action.desired.clone(),
-                outcome,
-                detail,
-            });
-            self.queued_actions = self.queued_actions.saturating_sub(1);
-        }
+        Ok(PreparedRun::Ready(auto))
+    }
+
+    /// Release queue slots reserved by [`Self::prepare_run`] and persist the completed run.
+    pub fn finish_run(
+        &mut self,
+        conn: &Connection,
+        req: &ExecutionRequest,
+        reserved_actions: usize,
+        results: Vec<ActionResult>,
+    ) -> Result<RunRecord, AutomationError> {
+        self.queued_actions = self.queued_actions.saturating_sub(reserved_actions);
+        let ok_count = results
+            .iter()
+            .filter(|r| r.outcome == ActionOutcome::Confirmed)
+            .count();
         let status = if ok_count == results.len() {
             RunStatus::Succeeded
         } else if ok_count == 0 {

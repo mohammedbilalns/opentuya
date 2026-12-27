@@ -5,7 +5,7 @@ pub mod model;
 pub mod schedule;
 pub mod store;
 
-pub use engine::AutomationEngine;
+pub use engine::{AutomationEngine, PreparedRun};
 pub use model::{
     Action, ActionExecutor, ActionOutcome, ActionResult, Automation, AutomationError,
     AutomationKind, Condition, ExecutionRequest, RunRecord, RunStatus, ScenePreview,

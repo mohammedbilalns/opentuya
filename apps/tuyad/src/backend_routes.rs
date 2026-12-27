@@ -1,7 +1,7 @@
 //! Synchronous IPC handlers run exclusively on the database worker.
 
 use crate::backend::DaemonCore;
-use crate::{ops_core, ops_extra};
+use crate::{ops_core, ops_extra, ops_inspect};
 use serde_json::Value;
 use tuya_ipc::{ErrorCode, IpcRequest, error_frame};
 
@@ -17,6 +17,7 @@ pub(crate) fn handle_database_request(core: &mut DaemonCore, req: &IpcRequest) -
         "room.remove" => ops_core::room_remove(core, req),
         "channel.assign" => ops_core::channel_assign(core, req),
         "channel.verify" => ops_core::channel_verify(core, req),
+        "device.inspect" => ops_inspect::device_inspect(core, req),
         "device.import_preview" => ops_core::device_import_preview(core, req),
         "device.key_rotate" => ops_core::device_key_rotate(core, req),
         "device.remove_preview" => ops_core::device_remove_preview(core, req),
@@ -27,7 +28,6 @@ pub(crate) fn handle_database_request(core: &mut DaemonCore, req: &IpcRequest) -
         "profile.inspect" => ops_core::profile_inspect(req),
         "automation.save" => ops_extra::automation_save(core, req),
         "automation.preview" => ops_extra::automation_preview(core, req),
-        "automation.run" => ops_extra::automation_run(core, req),
         "automation.pause" => ops_extra::automation_pause(core, req),
         "automation.global_stop" => ops_extra::automation_global_stop(core, req),
         "automation.runs" => ops_extra::automation_runs(core, req),
