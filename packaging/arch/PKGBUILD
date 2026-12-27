@@ -1,40 +1,39 @@
 # Maintainer: OpenTuya contributors
-pkgname=opentuya
+pkgbase=opentuya
+pkgname=('opentuya' 'opentuya-desktop')
 pkgver=0.1.0
 pkgrel=1
-pkgdesc='Local-first Rust smart home controller daemon, CLI, and optional desktop/tray clients'
 arch=('x86_64' 'aarch64')
 license=('MIT' 'Apache-2.0')
-depends=('glibc' 'gcc-libs' 'curl' 'gtk4>=4.14' 'libadwaita>=1.5')
-makedepends=('cargo' 'pkgconf')
-optdepends=(
-  'libsecret: OS credential storage via Secret Service'
-  'waybar: event-driven panel widget'
-)
-source=("${pkgname}-${pkgver}.tar.gz")
+makedepends=('cargo' 'pkgconf' 'curl' 'gtk4>=4.14' 'libadwaita>=1.5')
+source=("${pkgbase}-${pkgver}.tar.gz")
 sha256sums=('SKIP')
 
 build() {
-  cd "${srcdir}/${pkgname}-${pkgver}"
+  cd "${srcdir}/${pkgbase}-${pkgver}"
   export CARGO_TARGET_DIR=target
   cargo build --frozen --release --workspace --features tuyad/sharing,tuyad/cloud,tuya-desktop/gtk
 }
 
-package() {
-  cd "${srcdir}/${pkgname}-${pkgver}"
+package_opentuya() {
+  pkgdesc='Local-first smart home controller daemon, CLI, and tray launcher'
+  depends=('glibc' 'gcc-libs' 'curl')
+  optdepends=(
+    'opentuya-desktop: GTK4/Libadwaita desktop GUI'
+    'libsecret: OS credential storage via Secret Service'
+    'waybar: optional event-driven panel widget'
+    'niri: optional compositor keybinding integration'
+  )
+
+  cd "${srcdir}/${pkgbase}-${pkgver}"
   install -Dm755 target/release/tuyad "${pkgdir}/usr/bin/tuyad"
   install -Dm755 target/release/tuyactl "${pkgdir}/usr/bin/tuyactl"
   install -Dm755 target/release/tuya-tray "${pkgdir}/usr/bin/tuya-tray"
-  install -Dm755 target/release/tuya-desktop "${pkgdir}/usr/bin/tuya-desktop"
 
   install -Dm644 packaging/systemd/tuyad.service \
     "${pkgdir}/usr/lib/systemd/user/tuyad.service"
   install -Dm644 packaging/systemd/tuya-tray.service \
     "${pkgdir}/usr/lib/systemd/user/tuya-tray.service"
-  install -Dm644 packaging/desktop/dev.opentuya.Desktop.desktop \
-    "${pkgdir}/usr/share/applications/dev.opentuya.Desktop.desktop"
-  install -Dm644 packaging/desktop/dev.opentuya.Desktop.svg \
-    "${pkgdir}/usr/share/icons/hicolor/scalable/apps/dev.opentuya.Desktop.svg"
   install -Dm644 packaging/completions/tuyactl.bash \
     "${pkgdir}/usr/share/bash-completion/completions/tuyactl"
   install -Dm644 packaging/niri/tuyad-binds.kdl \
@@ -43,4 +42,19 @@ package() {
     "${pkgdir}/usr/share/doc/opentuya/examples/waybar-config.jsonc"
   install -Dm644 README.md "${pkgdir}/usr/share/doc/opentuya/README.md"
   # Household data under ~/.local/share/tuyad and ~/.config/tuyad is never touched on uninstall.
+}
+
+package_opentuya-desktop() {
+  pkgdesc='GTK4/Libadwaita desktop GUI for OpenTuya'
+  depends=('glibc' 'gcc-libs' 'gtk4>=4.14' 'libadwaita>=1.5')
+  optdepends=(
+    'opentuya: local controller daemon (tuyad) and CLI'
+  )
+
+  cd "${srcdir}/${pkgbase}-${pkgver}"
+  install -Dm755 target/release/tuya-desktop "${pkgdir}/usr/bin/tuya-desktop"
+  install -Dm644 packaging/desktop/dev.opentuya.Desktop.desktop \
+    "${pkgdir}/usr/share/applications/dev.opentuya.Desktop.desktop"
+  install -Dm644 packaging/desktop/dev.opentuya.Desktop.svg \
+    "${pkgdir}/usr/share/icons/hicolor/scalable/apps/dev.opentuya.Desktop.svg"
 }

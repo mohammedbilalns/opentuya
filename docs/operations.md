@@ -40,9 +40,9 @@ The unit keeps `ProtectSystem=strict` and grants write access to the three priva
 
 Run [scripts/uninstall.sh](../scripts/uninstall.sh) with the original prefix and installation mode. When the caller's user manager reports a matching service file, the script disables and stops that service before removing it. Stop manually launched daemons separately. On shared systems, other users must stop their own instances. The script leaves the database, SQLite sidecars, lock file, configuration and credentials intact.
 
-Run `./scripts/test-install.sh` from a checkout with build dependencies to test a custom prefix, a GTK-to-headless upgrade and uninstall in temporary XDG directories. This test substitutes a local systemctl recorder to avoid affecting running services.
+Run `./scripts/test-install.sh` from a checkout with build dependencies to test a standalone `--gui-only` install/uninstall, a custom prefix, a GTK-to-headless upgrade, and full uninstall in temporary XDG directories. This test substitutes a local systemctl recorder to avoid affecting running services.
 
-[packaging/arch/PKGBUILD](../packaging/arch/PKGBUILD) installs only system package files (`/usr/bin/tuyad`, `/usr/bin/tuyactl`, `/usr/bin/tuya-tray`, `/usr/bin/tuya-desktop`, systemd user units, desktop entry, SVG icon, bash completions, and docs/examples). Removing the package does **not** delete `~/.local/share/tuyad` or `~/.config/tuyad` or OS keyring entries unless the user removes them explicitly.
+[packaging/arch/PKGBUILD](../packaging/arch/PKGBUILD) produces split packages: `opentuya` (`/usr/bin/tuyad`, `/usr/bin/tuyactl`, `/usr/bin/tuya-tray`, systemd user units, bash completions, and optional example configs) and `opentuya-desktop` (`/usr/bin/tuya-desktop`, desktop entry, and SVG icon). Waybar and Niri are optional, and neither package deletes `~/.local/share/tuyad`, `~/.config/tuyad`, or OS keyring entries on removal.
 
 ## Flatpak evaluation
 

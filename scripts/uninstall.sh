@@ -4,6 +4,7 @@ set -euo pipefail
 
 MODE="user"
 PREFIX="${HOME}/.local"
+GUI_ONLY=0
 PREFIX_EXPLICIT=0
 
 usage() {
@@ -17,6 +18,7 @@ keyring entries.
 options:
   --system       Uninstall system-wide files under /usr (uses sudo if not root)
   --prefix DIR   Custom install prefix (default: ~/.local, or /usr with --system)
+  --gui-only     Remove only the GTK4 desktop GUI (tuya-desktop, launcher, icon)
   -h, --help     Show this help message
 EOF
 }
@@ -33,6 +35,7 @@ while [[ $# -gt 0 ]]; do
       PREFIX_EXPLICIT=1
       shift
       ;;
+    --gui-only) GUI_ONLY=1 ;;
     -h|--help)
       usage
       exit 0
@@ -55,6 +58,16 @@ run_rm() {
 }
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/install-layout.sh"
+
+if [[ $GUI_ONLY -eq 1 ]]; then
+  echo "==> Removing OpenTuya desktop GUI from ${PREFIX}"
+  if targets_prefix "$LAUNCHER" Exec tuya-desktop; then
+    run_rm "$LAUNCHER" "$ICON"
+  fi
+  run_rm "$BIN_DIR/tuya-desktop"
+  echo "Done. Daemon, CLI, household data, and OS keyring credentials were preserved."
+  exit 0
+fi
 
 echo "==> Removing OpenTuya files from ${PREFIX}"
 reload=0

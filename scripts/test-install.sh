@@ -22,12 +22,26 @@ chmod +x "$tmp/tools/systemctl"
 export PATH="$tmp/tools:$PATH"
 
 prefix="$tmp/local & custom"
+gui_prefix="$tmp/gui only"
 unit="$XDG_CONFIG_HOME/systemd/user/tuyad.service"
 launcher="$XDG_DATA_HOME/applications/dev.opentuya.Desktop.desktop"
+icon="$XDG_DATA_HOME/icons/hicolor/scalable/apps/dev.opentuya.Desktop.svg"
 for file in "$XDG_DATA_HOME/tuyad/tuyad.db"{,.lock,-wal,-shm} "$XDG_CONFIG_HOME/tuyad/settings"; do
   printf 'fixture\n' > "$file"
 done
 sha256sum "$XDG_DATA_HOME"/tuyad/* "$XDG_CONFIG_HOME"/tuyad/* > "$tmp/before"
+
+if ./scripts/install.sh --skip-deps --gui-only --no-gtk --prefix "$gui_prefix" 2>/dev/null; then
+  echo "expected --gui-only --no-gtk to fail" >&2
+  exit 1
+fi
+
+./scripts/install.sh --skip-deps --gui-only --prefix "$gui_prefix"
+[[ -x "$gui_prefix/bin/tuya-desktop" && -f "$launcher" && -f "$icon" ]]
+[[ ! -e "$gui_prefix/bin/tuyad" && ! -e "$gui_prefix/bin/tuyactl" && ! -e "$gui_prefix/bin/tuya-tray" && ! -e "$gui_prefix/bin/tuya-probe" ]]
+[[ ! -e "$unit" && ! -e "$XDG_DATA_HOME/bash-completion/completions/tuyactl" ]]
+./scripts/uninstall.sh --gui-only --prefix "$gui_prefix"
+[[ ! -e "$gui_prefix/bin/tuya-desktop" && ! -e "$launcher" && ! -e "$icon" ]]
 
 ./scripts/install.sh --skip-deps --prefix "$prefix"
 [[ -x "$prefix/bin/tuyad" && -f "$launcher" && -f "$unit" ]]
@@ -35,6 +49,10 @@ sha256sum "$XDG_DATA_HOME"/tuyad/* "$XDG_CONFIG_HOME"/tuyad/* > "$tmp/before"
 [[ "$(cat "$unit")" == *'ReadWritePaths="%D/tuyad"'* ]]
 ./scripts/uninstall.sh --prefix "$tmp/other"
 [[ -f "$launcher" && -f "$unit" && ! -e "$HOME/actions" ]]
+
+./scripts/uninstall.sh --gui-only --prefix "$prefix"
+[[ ! -e "$prefix/bin/tuya-desktop" && ! -e "$launcher" && ! -e "$icon" ]]
+[[ -x "$prefix/bin/tuyad" && -x "$prefix/bin/tuyactl" && -f "$unit" && ! -e "$HOME/actions" ]]
 
 TEST_SYSTEMD_VERSION=255 ./scripts/install.sh --skip-deps --no-gtk --prefix "$prefix"
 [[ ! -e "$launcher" && -x "$prefix/bin/tuya-desktop" ]]

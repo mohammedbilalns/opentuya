@@ -89,8 +89,10 @@ See [docs/architecture.md](docs/architecture.md) for the command sequence diagra
 sudo pacman -S --needed base-devel git pkgconf rustup
 # Optional: GTK4/Libadwaita desktop GUI
 sudo pacman -S --needed gtk4 libadwaita
-# Optional: OS credential store (Secret Service), Waybar, desktop file validator
-sudo pacman -S --needed libsecret waybar desktop-file-utils
+# Optional: OS credential store (Secret Service) and desktop file validator
+sudo pacman -S --needed libsecret desktop-file-utils
+# Optional: Waybar panel widget (not required by the daemon or GUI)
+# sudo pacman -S --needed waybar
 ```
 
 **Debian / Ubuntu:**
@@ -164,18 +166,22 @@ cargo build -p tuya-desktop --features gtk
 # System-wide install under /usr
 ./scripts/install.sh --system
 
+# Install only the standalone GTK4 desktop GUI (tuya-desktop, launcher, icon)
+./scripts/install.sh --gui-only
+
 # Headless/non-GTK install, custom prefix, or skip distro packages
 ./scripts/install.sh --no-gtk
 ./scripts/install.sh --prefix /opt/opentuya --skip-deps
 ./scripts/install.sh --install-rustup   # non-interactive rustup setup if missing
 ```
 
-The installer runs `tuyad --check` before copying binaries. It leaves service activation to you. For an upgrade, [stop the old service and back up your database](docs/operations.md#upgrades-and-service-migration) first. Follow the printed restart commands to load the new binary and apply migration 006. A headless installation keeps the command-line desktop client and omits the graphical launcher.
+Neither Waybar nor Niri is installed or required by `scripts/install.sh`. The installer runs `tuyad --check` before copying daemon binaries (skipped with `--gui-only`). It leaves service activation to you. For an upgrade, [stop the old service and back up your database](docs/operations.md#upgrades-and-service-migration) first. Follow the printed restart commands to load the new binary and apply migration 006. A headless installation keeps the command-line desktop client and omits the graphical launcher.
 
 Run [scripts/uninstall.sh](scripts/uninstall.sh) with the same mode and prefix you installed. It preserves household data and OS keyring credentials.
 
 ```sh
 ./scripts/uninstall.sh            # user-local install
+./scripts/uninstall.sh --gui-only # remove only the standalone desktop GUI
 ./scripts/uninstall.sh --system   # system-wide /usr install
 ./scripts/uninstall.sh --prefix /opt/opentuya  # custom user install
 ```
@@ -243,9 +249,12 @@ install -Dm644 packaging/completions/tuyactl.bash \
   ~/.local/share/bash-completion/completions/tuyactl
 ```
 
-### Option C: Arch Linux package (`makepkg`)
+### Option C: Arch Linux split packages (`makepkg`)
 
-[packaging/arch/PKGBUILD](packaging/arch/PKGBUILD) expects a source tarball named `opentuya-0.1.0.tar.gz` next to it (and requires `gtk4` and `libadwaita` installed because `build()` compiles `tuya-desktop --features gtk`).
+[packaging/arch/PKGBUILD](packaging/arch/PKGBUILD) builds two independent packages from one source tarball named `opentuya-0.1.0.tar.gz`:
+
+- `opentuya` — `tuyad`, `tuyactl`, `tuya-tray`, systemd user units, completions, and optional example snippets (no GTK, Waybar, or Niri runtime dependency)
+- `opentuya-desktop` — `tuya-desktop`, desktop entry, and icon (`opentuya` is optional so the GUI can be installed independently)
 
 > **Note:** Syntax checks pass (`bash -n`), and desktop/unit validation passes, but a clean-Arch `makepkg` + `pacman -R` run has not yet been performed.
 
@@ -253,7 +262,10 @@ install -Dm644 packaging/completions/tuyactl.bash \
 git archive --format=tar.gz --prefix=opentuya-0.1.0/ \
   -o packaging/arch/opentuya-0.1.0.tar.gz HEAD
 cd packaging/arch
-makepkg -si
+makepkg -s
+# Install either package independently, or both:
+sudo pacman -U opentuya-desktop-0.1.0-1-*.pkg.tar.zst
+sudo pacman -U opentuya-0.1.0-1-*.pkg.tar.zst
 ```
 
 ## Running the Tools

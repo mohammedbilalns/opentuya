@@ -8,6 +8,7 @@ REQUIRED_RUST="1.95.0"
 MODE="user"
 PREFIX="${HOME}/.local"
 WITH_GTK=1
+GUI_ONLY=0
 SKIP_DEPS=0
 INSTALL_RUSTUP=0
 PREFIX_EXPLICIT=0
@@ -23,6 +24,7 @@ and installs binaries, desktop entry, icon, systemd user units, and completions.
 options:
   --system           Install system-wide under /usr (uses sudo if not root)
   --prefix DIR       Custom install prefix (default: ~/.local, or /usr with --system)
+  --gui-only         Build and install only the GTK4 desktop GUI (tuya-desktop, launcher, icon)
   --no-gtk           Build tuya-desktop without GTK4/Libadwaita dependencies
   --skip-deps        Skip distro package installation
   --install-rustup   Automatically run the official rustup installer if rustup is missing
@@ -42,6 +44,7 @@ while [[ $# -gt 0 ]]; do
       PREFIX_EXPLICIT=1
       shift
       ;;
+    --gui-only) GUI_ONLY=1 ;;
     --no-gtk) WITH_GTK=0 ;;
     --skip-deps) SKIP_DEPS=1 ;;
     --install-rustup) INSTALL_RUSTUP=1 ;;
@@ -58,6 +61,11 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
+if [[ $GUI_ONLY -eq 1 && $WITH_GTK -eq 0 ]]; then
+  echo "error: --gui-only cannot be combined with --no-gtk" >&2
+  exit 2
+fi
+
 run_priv() {
   if [[ "$(id -u)" -eq 0 ]]; then
     "$@"
@@ -73,34 +81,40 @@ run_priv() {
 install_distro_deps() {
   if command -v pacman >/dev/null 2>&1; then
     local pkgs=(base-devel git pkgconf curl)
-    [[ $WITH_GTK -eq 1 ]] && pkgs+=(gtk4 libadwaita libsecret)
+    [[ $WITH_GTK -eq 1 ]] && pkgs+=(gtk4 libadwaita)
+    [[ $WITH_GTK -eq 1 && $GUI_ONLY -eq 0 ]] && pkgs+=(libsecret)
     echo "==> Installing Arch packages: ${pkgs[*]}"
     run_priv pacman -S --needed --noconfirm "${pkgs[@]}"
   elif command -v apt-get >/dev/null 2>&1; then
     local pkgs=(build-essential git pkg-config curl)
-    [[ $WITH_GTK -eq 1 ]] && pkgs+=(libgtk-4-dev libadwaita-1-dev libsecret-1-0)
+    [[ $WITH_GTK -eq 1 ]] && pkgs+=(libgtk-4-dev libadwaita-1-dev)
+    [[ $WITH_GTK -eq 1 && $GUI_ONLY -eq 0 ]] && pkgs+=(libsecret-1-0)
     echo "==> Installing Debian/Ubuntu packages: ${pkgs[*]}"
     run_priv apt-get update
     run_priv apt-get install -y "${pkgs[@]}"
   elif command -v dnf >/dev/null 2>&1; then
     local pkgs=(gcc gcc-c++ make git pkgconf-pkg-config curl)
-    [[ $WITH_GTK -eq 1 ]] && pkgs+=(gtk4-devel libadwaita-devel libsecret)
+    [[ $WITH_GTK -eq 1 ]] && pkgs+=(gtk4-devel libadwaita-devel)
+    [[ $WITH_GTK -eq 1 && $GUI_ONLY -eq 0 ]] && pkgs+=(libsecret)
     echo "==> Installing Fedora/RHEL packages: ${pkgs[*]}"
     run_priv dnf install -y "${pkgs[@]}"
   elif command -v zypper >/dev/null 2>&1; then
     local pkgs=(gcc gcc-c++ make git pkg-config curl)
-    [[ $WITH_GTK -eq 1 ]] && pkgs+=(gtk4-devel libadwaita-devel libsecret-1-0)
+    [[ $WITH_GTK -eq 1 ]] && pkgs+=(gtk4-devel libadwaita-devel)
+    [[ $WITH_GTK -eq 1 && $GUI_ONLY -eq 0 ]] && pkgs+=(libsecret-1-0)
     echo "==> Installing openSUSE packages: ${pkgs[*]}"
     run_priv zypper install -y "${pkgs[@]}"
   elif command -v apk >/dev/null 2>&1; then
     local pkgs=(build-base git pkgconf curl)
-    [[ $WITH_GTK -eq 1 ]] && pkgs+=(gtk4.0-dev libadwaita-dev libsecret)
+    [[ $WITH_GTK -eq 1 ]] && pkgs+=(gtk4.0-dev libadwaita-dev)
+    [[ $WITH_GTK -eq 1 && $GUI_ONLY -eq 0 ]] && pkgs+=(libsecret)
     echo "==> Installing Alpine packages: ${pkgs[*]}"
     echo "    note: glibc Linux targets are primary; musl builds are best-effort"
     run_priv apk add "${pkgs[@]}"
   elif command -v xbps-install >/dev/null 2>&1; then
     local pkgs=(base-devel git pkg-config curl)
-    [[ $WITH_GTK -eq 1 ]] && pkgs+=(gtk4-devel libadwaita-devel libsecret)
+    [[ $WITH_GTK -eq 1 ]] && pkgs+=(gtk4-devel libadwaita-devel)
+    [[ $WITH_GTK -eq 1 && $GUI_ONLY -eq 0 ]] && pkgs+=(libsecret)
     echo "==> Installing Void Linux packages: ${pkgs[*]}"
     run_priv xbps-install -Sy "${pkgs[@]}"
   else
@@ -185,36 +199,47 @@ if [[ $SKIP_DEPS -eq 0 ]]; then
 fi
 ensure_rust
 
-features="tuyad/sharing,tuyad/cloud"
-if [[ $WITH_GTK -eq 1 ]]; then
-  features+=",tuya-desktop/gtk"
-fi
-echo "==> Building release binaries with $features"
 cd "$REPO_ROOT"
 target_dir="${CARGO_TARGET_DIR:-$REPO_ROOT/target}"
-cargo +"${REQUIRED_RUST}" build --locked --workspace --release --features "$features" --target-dir "$target_dir"
 release_dir="$target_dir/release"
-"$release_dir/tuyad" --check
 
-echo "==> Installing binaries to ${BIN_DIR}"
-for bin in tuyad tuyactl tuya-tray tuya-desktop tuya-probe; do
-  install_file 755 "${release_dir}/${bin}" "${BIN_DIR}/${bin}"
-done
+if [[ $GUI_ONLY -eq 1 ]]; then
+  echo "==> Building tuya-desktop release binary with GTK4/Libadwaita"
+  cargo +"${REQUIRED_RUST}" build --locked -p tuya-desktop --release --features gtk --target-dir "$target_dir"
 
-install_rewritten "${REPO_ROOT}/packaging/systemd/tuyad.service" "${UNIT_DIR}/tuyad.service"
-install_rewritten "${REPO_ROOT}/packaging/systemd/tuya-tray.service" "${UNIT_DIR}/tuya-tray.service"
-if [[ $WITH_GTK -eq 1 ]]; then
+  echo "==> Installing desktop GUI to ${BIN_DIR}"
+  install_file 755 "${release_dir}/tuya-desktop" "${BIN_DIR}/tuya-desktop"
   install_rewritten "${REPO_ROOT}/packaging/desktop/dev.opentuya.Desktop.desktop" "$LAUNCHER"
   install_file 644 "${REPO_ROOT}/packaging/desktop/dev.opentuya.Desktop.svg" "$ICON"
-elif targets_prefix "$LAUNCHER" Exec tuya-desktop; then
-  # Remove a previous GTK launcher when switching this installation to headless.
-  if [[ "$MODE" == system ]]; then
-    run_priv rm -f -- "$LAUNCHER" "$ICON"
-  else
-    rm -f -- "$LAUNCHER" "$ICON"
+else
+  features="tuyad/sharing,tuyad/cloud"
+  if [[ $WITH_GTK -eq 1 ]]; then
+    features+=",tuya-desktop/gtk"
   fi
+  echo "==> Building release binaries with $features"
+  cargo +"${REQUIRED_RUST}" build --locked --workspace --release --features "$features" --target-dir "$target_dir"
+  "$release_dir/tuyad" --check
+
+  echo "==> Installing binaries to ${BIN_DIR}"
+  for bin in tuyad tuyactl tuya-tray tuya-desktop tuya-probe; do
+    install_file 755 "${release_dir}/${bin}" "${BIN_DIR}/${bin}"
+  done
+
+  install_rewritten "${REPO_ROOT}/packaging/systemd/tuyad.service" "${UNIT_DIR}/tuyad.service"
+  install_rewritten "${REPO_ROOT}/packaging/systemd/tuya-tray.service" "${UNIT_DIR}/tuya-tray.service"
+  if [[ $WITH_GTK -eq 1 ]]; then
+    install_rewritten "${REPO_ROOT}/packaging/desktop/dev.opentuya.Desktop.desktop" "$LAUNCHER"
+    install_file 644 "${REPO_ROOT}/packaging/desktop/dev.opentuya.Desktop.svg" "$ICON"
+  elif targets_prefix "$LAUNCHER" Exec tuya-desktop; then
+    # Remove a previous GTK launcher when switching this installation to headless.
+    if [[ "$MODE" == system ]]; then
+      run_priv rm -f -- "$LAUNCHER" "$ICON"
+    else
+      rm -f -- "$LAUNCHER" "$ICON"
+    fi
+  fi
+  install_file 644 "${REPO_ROOT}/packaging/completions/tuyactl.bash" "${COMP_DIR}/tuyactl"
 fi
-install_file 644 "${REPO_ROOT}/packaging/completions/tuyactl.bash" "${COMP_DIR}/tuyactl"
 
 if command -v update-desktop-database >/dev/null 2>&1; then
   if [[ "$MODE" == "system" ]]; then
@@ -234,14 +259,24 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
 fi
 
 echo ""
-echo "OpenTuya installed to ${PREFIX} (GTK desktop: $([[ $WITH_GTK -eq 1 ]] && echo enabled || echo disabled))."
-if [[ ":$PATH:" != *":${BIN_DIR}:"* ]]; then
-  echo "note: add ${BIN_DIR} to your PATH to run tuyad, tuyactl, and tuya-desktop directly."
-fi
-echo "Next steps:"
-echo "  systemctl --user daemon-reload"
-echo "  systemctl --user enable tuyad.service"
-echo "  systemctl --user restart tuyad.service"
-if [[ $WITH_GTK -eq 1 ]]; then
+if [[ $GUI_ONLY -eq 1 ]]; then
+  echo "OpenTuya desktop GUI installed to ${PREFIX}."
+  if [[ ":$PATH:" != *":${BIN_DIR}:"* ]]; then
+    echo "note: add ${BIN_DIR} to your PATH to run tuya-desktop directly."
+  fi
+  echo "tuya-desktop connects to tuyad over its Unix socket (pass --socket PATH if custom)."
+  echo "Next step:"
   printf '  %q/tuya-desktop\n' "$BIN_DIR"
+else
+  echo "OpenTuya installed to ${PREFIX} (GTK desktop: $([[ $WITH_GTK -eq 1 ]] && echo enabled || echo disabled))."
+  if [[ ":$PATH:" != *":${BIN_DIR}:"* ]]; then
+    echo "note: add ${BIN_DIR} to your PATH to run tuyad, tuyactl, and tuya-desktop directly."
+  fi
+  echo "Next steps:"
+  echo "  systemctl --user daemon-reload"
+  echo "  systemctl --user enable tuyad.service"
+  echo "  systemctl --user restart tuyad.service"
+  if [[ $WITH_GTK -eq 1 ]]; then
+    printf '  %q/tuya-desktop\n' "$BIN_DIR"
+  fi
 fi
