@@ -9,7 +9,7 @@ use tuya_domain::PropertyValue;
 
 pub(crate) const DEFAULT_PORT: u16 = 6668;
 pub(crate) const IO_TIMEOUT: Duration = Duration::from_secs(3);
-pub(crate) const QUIET_WINDOW: Duration = Duration::from_millis(200);
+pub(crate) const QUIET_WINDOW: Duration = Duration::from_millis(100);
 
 pub(crate) struct CachedConn {
     pub(crate) addr: String,
@@ -129,7 +129,15 @@ pub(crate) fn extract_dps(raw: &[u8]) -> Vec<ObservedDp> {
     let Ok(val) = serde_json::from_slice::<serde_json::Value>(raw) else {
         return Vec::new();
     };
-    let Some(obj) = val.get("dps").and_then(serde_json::Value::as_object) else {
+    let Some(obj) = val
+        .get("dps")
+        .and_then(serde_json::Value::as_object)
+        .or_else(|| {
+            val.get("data")
+                .and_then(|data| data.get("dps"))
+                .and_then(serde_json::Value::as_object)
+        })
+    else {
         return Vec::new();
     };
     let mut out = Vec::with_capacity(obj.len());
@@ -149,4 +157,23 @@ pub(crate) fn extract_dps(raw: &[u8]) -> Vec<ObservedDp> {
         out.push(ObservedDp { dp, value: pv });
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extract_dps_accepts_direct_and_nested_data_envelopes() {
+        let direct = extract_dps(br#"{"dps":{"1":true,"7":0}}"#);
+        assert_eq!(direct.len(), 2);
+        let nested = extract_dps(br#"{"data":{"dps":{"2":false}}}"#);
+        assert_eq!(
+            nested,
+            vec![ObservedDp {
+                dp: 2,
+                value: PropertyValue::Bool(false),
+            }]
+        );
+    }
 }

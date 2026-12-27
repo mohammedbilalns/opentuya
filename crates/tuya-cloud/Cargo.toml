@@ -9,6 +9,10 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+hex = "0.4"
+hmac = "0.12"
 rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
+serde_json = { version = "1.0", default-features = false, features = ["std"] }
+sha2 = "0.10"
 tuya-domain = { workspace = true }
 tuya-storage = { path = "../storage" }

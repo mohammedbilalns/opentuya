@@ -1,6 +1,6 @@
 # Implementation checklist for the Rust smart home controller
 
-[Plan](plan.md) · [Architecture](archtecture.md) · [Database](db.md)
+[Plan](docs/plan.md) · [Architecture](docs/architecture.md) · [Database](docs/db.md)
 
 Use this as the implementation tracker. Check a task only after its behavior is demonstrated in the application or its test suite. Save fixture names, test output or a short hardware observation with each milestone. Sanitize all evidence.
 
@@ -54,7 +54,7 @@ Use this as the implementation tracker. Check a task only after its behavior is 
 ## 04 Local storage and migrations
 
 - [x] Create private XDG storage directories and verify directory and database permissions.
-- [x] Convert the [baseline SQL](db.md#2-executable-baseline) into migration 001. Check SQLite STRICT and JSON support at startup.
+- [x] Convert the [baseline SQL](docs/db.md#2-executable-baseline) into migration 001. Check SQLite STRICT and JSON support at startup.
 - [x] Enable foreign keys on each connection. Verify WAL and a bounded busy timeout on disk.
 - [x] Route database work through one blocking worker with a bounded request queue.
 - [x] Create the local owner and default home exactly once across repeated startups.
@@ -107,7 +107,7 @@ Use this as the implementation tracker. Check a task only after its behavior is 
 - [x] Add JSON output, human-readable errors and documented exit codes.
 - [x] Provide snapshot and cursor subscriptions. Force a refresh after event loss or a daemon restart.
 - [x] Simulate a slow client and prove that it cannot block device processing.
-- [x] Run the CLI examples from [the IPC contract](archtecture.md#5-ipc-and-cli-contract) against the fake adapter.
+- [x] Run the CLI examples from [the IPC contract](docs/architecture.md#5-ipc-and-cli-contract) against the fake adapter.
 
 ## 09 Rooms, groups and bulk actions
 
@@ -160,7 +160,7 @@ Use this as the implementation tracker. Check a task only after its behavior is 
 
 ## 13 Home roles and invitations
 
-- [x] Implement the [permission matrix](archtecture.md#6-shared-home-and-trust-boundaries) once and call it from every entry point.
+- [x] Implement the [permission matrix](docs/architecture.md#6-shared-home-and-trust-boundaries) once and call it from every entry point.
 - [x] Restrict admin creation, admin removal and ownership transfer to the current owner.
 - [x] Generate expiring single-use invitations. Persist only the token digest and approved role.
 - [x] Let the inviter select view or control grants per channel for a guest. Preview the exact list before generating a QR code.
@@ -247,12 +247,16 @@ Use this as the implementation tracker. Check a task only after its behavior is 
 
 ## 20 Performance measurements
 
+- [x] Exercise the production daemon on loopback with a held status report, duplicate request IDs, interrupted transactions and a blocked database worker.
+- [x] Benchmark 100 eight-channel requests through durable reservation, LAN simulation and device-level completion. See [performance measurements](docs/performance.md).
+- [ ] Measure idle LAN report listening, reconnect counts and device-to-screen latency on supported hardware.
+
 - [x] Build in release mode and record CPU, RAM, kernel, power profile, network and device counts.
 - [ ] Measure daemon RSS and CPU for 10 idle minutes with the window closed and optional features off.
 - [ ] Measure the GTK process with 18 visible controls. Measure tray and web service overhead separately.
 - [x] Benchmark 100 simulated confirmations and record p50, p95 and timeout count. Report safe physical observations separately.
 - [x] Measure recovery after restoring the network. Record how long all channels remain stale.
-- [x] Compare results with the [performance targets](plan.md#5-lightweight-targets). Document deviations and remaining bottlenecks.
+- [x] Compare results with the [performance targets](docs/plan.md#5-lightweight-targets). Document deviations and remaining bottlenecks.
 - [ ] Run a 24-hour soak test with the simulator and check memory, open file descriptors and reconnect counts.
 
 ## 21 Packaging and deployment

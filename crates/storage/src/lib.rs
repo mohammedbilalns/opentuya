@@ -2,6 +2,7 @@
 
 pub mod backup;
 pub mod bootstrap;
+pub mod command_requests;
 pub mod commands;
 pub mod desktop;
 pub mod enrollment;
@@ -11,6 +12,7 @@ pub mod meters;
 pub mod paths;
 pub mod queries;
 pub mod removal;
+pub mod retention;
 pub mod rooms;
 pub mod schema;
 pub mod secrets;

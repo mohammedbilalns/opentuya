@@ -5,6 +5,7 @@ pub mod engine;
 pub mod groups;
 pub mod manager;
 pub mod reconnect;
+pub mod scheduler;
 
 pub use command_types::{
     ChannelState, CommandError, CommandRecord, CommandStatus, CommandStore, CommandTransport,
@@ -21,3 +22,4 @@ pub use manager::{
     ManagerError, ModuleConnection, SharedDiscovery,
 };
 pub use reconnect::{ReconnectDecision, ReconnectPolicy, ReconnectTracker};
+pub use scheduler::{DevicePermit, DeviceScheduler};

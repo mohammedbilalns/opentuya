@@ -62,7 +62,7 @@ pub fn build_rooms_group(ctx: &UiCtx) -> adw::PreferencesGroup {
             "Add a room above, then assign switches below.",
         ));
     } else {
-        for room in &rooms {
+        for room in rooms {
             let rid = s(room, "id");
             let rname = s(room, "name");
             let expander = plain_expander(&rname, Some("Room settings"));
@@ -148,9 +148,9 @@ pub fn build_rooms_group(ctx: &UiCtx) -> adw::PreferencesGroup {
         }
     }
 
-    let switches: Vec<Value> = ctx
+    let switches: Vec<&Value> = ctx
         .arr("channels")
-        .into_iter()
+        .iter()
         .filter(|c| s(c, "kind") == "switch" && b(c, "lan_verified"))
         .collect();
     if !switches.is_empty() {

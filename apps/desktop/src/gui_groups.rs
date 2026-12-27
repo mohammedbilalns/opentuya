@@ -16,9 +16,9 @@ pub fn build_groups_group(ctx: &UiCtx) -> adw::PreferencesGroup {
         "Switch Groups",
         Some("Control several switches together from Home."),
     );
-    let switches: Vec<Value> = ctx
+    let switches: Vec<&Value> = ctx
         .arr("channels")
-        .into_iter()
+        .iter()
         .filter(|c| s(c, "kind") == "switch" && (b(c, "lan_verified") || b(c, "cloud_verified")))
         .collect();
     let create_exp = plain_expander(

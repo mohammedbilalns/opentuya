@@ -29,10 +29,10 @@ Local-first Linux smart home controller workspace in safe Rust (`unsafe_code = "
 ### Crates (`crates/`)
 
 - `crates/domain` (`tuya-domain`) — typed IDs, domain models, synthetic fixtures, fake adapter, redacted trace helpers
-- `crates/storage` (`tuya-storage`) — private XDG paths, SQLite migrations `001`–`005`, single blocking worker, TinyTuya import, keyring boundary, rooms/groups, backup/restore, meter rollups
+- `crates/storage` (`tuya-storage`) — private XDG paths, SQLite migrations `001`–`006`, single blocking worker, TinyTuya import, keyring boundary, rooms/groups, backup/restore, meter rollups
 - `crates/profiles` (`tuya-profiles`) — TOML device profile schema, validation, and product matching
 - `crates/device-manager` (`tuya-device-manager`) — shared discovery, single connection owner, bounded reconnect jitter, command engine, group bulk execution
-- `crates/ipc` (`tuya-ipc`) — private Unix socket protocol v1, peer UID verification, cursor ring buffer
+- `crates/ipc` (`tuya-ipc`) — private Unix socket protocol v1, peer UID verification, coalesced home snapshots and fixture cursor ring buffer
 - `crates/automation` (`tuya-automation`) — scenes, IANA timezone schedules (`jiff`, DST-safe), countdowns, sensor/solar triggers, guarded rule engine
 - `crates/sharing` (`tuya-sharing`) — OIDC PKCE, opaque sessions, CSRF/rate limits, 6-role permissions, single-use invites, Axum HTTP/WebSocket API
 - `crates/tuya-cloud` (`tuya-cloud`) — isolated disabled-by-default multi-account/region cloud sync and gated native Smart Life sharing
@@ -380,10 +380,11 @@ cargo build -p tuyad --features desktop,sharing,cloud
 cargo build --workspace --release
 ```
 
-Run the simulated confirmation/reconnect benchmark in release mode:
+Run the in-memory simulator and the SQLite-backed eight-channel loopback benchmark in release mode. Both use synthetic devices.
 
 ```sh
 cargo test -p tuya-device-manager --release --test perf_bench -- --nocapture
+TMPDIR="$PWD/target" cargo test -p tuyad --release group_batches_multiple -- --nocapture
 ```
 
 Set `TUYAD_TEST_SECRETS` (comma-separated) to extend the canary secret list checked by `crates/domain/tests/secret_leak.rs`.

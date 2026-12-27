@@ -1,5 +1,6 @@
 //! TinyTuya devices.json preview and enrollment card for the Devices tab.
 
+use crate::gui_cloud_import::{ImportPreviewTarget, build_cloud_fetch_expander};
 use crate::gui_helpers::{
     UiCtx, action_btn, field_entry, i, plain_row, s, section_group, show_message_dialog, spawn_ipc,
 };
@@ -54,6 +55,15 @@ pub fn build_import_group(ctx: &UiCtx) -> adw::PreferencesGroup {
     enroll_row.add_suffix(&target_home_dd);
     enroll_row.add_suffix(&confirm_btn);
     enroll_row.set_visible(false);
+    group.add(&build_cloud_fetch_expander(
+        ctx,
+        ImportPreviewTarget {
+            preview_label: preview_label.clone(),
+            token_slot: Rc::clone(&token_slot),
+            confirm_btn: confirm_btn.clone(),
+            enroll_row: enroll_row.clone(),
+        },
+    ));
     group.add(&enroll_row);
 
     let path_for_browse = path_entry.clone();
@@ -201,13 +211,14 @@ pub fn build_import_group(ctx: &UiCtx) -> adw::PreferencesGroup {
                         .filter(|o| s(o, "status") == "key_change_detected")
                         .count();
                     let skipped = i(&data, "skipped_issues").unwrap_or(0);
-                    show_message_dialog(
-                        &btn_done,
-                        "Import complete",
-                        &format!(
-                            "Enrolled: {enrolled}\nAlready enrolled: {already}\nKey conflicts: {conflicts}\nSkipped issues: {skipped}"
-                        ),
+                    let auto_located = i(&data, "auto_located").unwrap_or(0);
+                    let mut summary = format!(
+                        "Enrolled: {enrolled}\nAlready enrolled: {already}\nKey conflicts: {conflicts}\nSkipped issues: {skipped}"
                     );
+                    if auto_located > 0 {
+                        summary.push_str(&format!("\nAuto-located on LAN: {auto_located}"));
+                    }
+                    show_message_dialog(&btn_done, "Import complete", &summary);
                     ctx_done.reload();
                 }
                 Err(err) => {

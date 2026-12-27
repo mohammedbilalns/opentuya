@@ -11,17 +11,18 @@ use tokio::sync::Mutex;
 use tuya_domain::PropertyValue;
 use tuya_domain::trace::mask_identifier;
 
-pub use crate::lan_batch_write::write_and_confirm_bools;
-pub use crate::lan_write::{WriteOutcome, write_and_confirm_bool};
+pub(crate) use crate::lan_batch_write::write_and_confirm_bools;
+pub(crate) use crate::lan_write::WriteOutcome;
 
 const PROBE_WINDOW: Duration = Duration::from_secs(3);
 const PROBE_BUDGET: Duration = Duration::from_secs(8);
-pub(crate) type DeviceSlot = Arc<Mutex<Option<CachedConn>>>;
-type DeviceSlots = Arc<Mutex<HashMap<String, DeviceSlot>>>;
+use crate::lan_slot::DeviceSlot;
+type DeviceSlots = Arc<Mutex<HashMap<String, Arc<DeviceSlot>>>>;
 
-/// Discovered LAN announcement with redacted identifiers.
+/// Discovered LAN announcement with redacted public fields (`vendor_id` stays crate-internal).
 #[derive(Debug, Clone)]
 pub struct DiscoveredUnit {
+    pub(crate) vendor_id: String,
     pub masked_vendor_id: String,
     pub masked_product_id: Option<String>,
     pub addr: String,
@@ -55,12 +56,24 @@ impl LanPool {
         }
     }
 
-    pub(crate) async fn slot(&self, device_key: &str) -> DeviceSlot {
+    pub(crate) async fn slot(&self, device_key: &str) -> Arc<DeviceSlot> {
         let mut map = self.slots.lock().await;
-        Arc::clone(
-            map.entry(device_key.to_owned())
-                .or_insert_with(|| Arc::new(Mutex::new(None))),
+        Arc::clone(map.entry(device_key.to_owned()).or_default())
+    }
+
+    /// Verify a discovery candidate on a separate socket without replacing the enrolled endpoint.
+    pub(crate) async fn probe_discovered(
+        &self,
+        ep: LanEndpoint<'_>,
+    ) -> Result<Vec<ObservedDp>, String> {
+        let mut connection = None;
+        let result = tokio::time::timeout(
+            PROBE_BUDGET,
+            probe_session(&mut connection, &ep, self.port, 1),
         )
+        .await;
+        drop_cached(&mut connection).await;
+        result.map_err(|_| "discovered device status probe timed out".to_owned())?
     }
 
     /// Close and drop any cached socket for `device_key` (after key rotation, IP change, or removal).
@@ -69,9 +82,10 @@ impl LanPool {
             let mut map = self.slots.lock().await;
             map.remove(device_key)
         };
-        if let Some(slot) = slot {
-            let existing = slot.lock().await.take();
-            drop_cached(&mut Some(existing).flatten()).await;
+        if let Some(slot) = slot
+            && let Some(mut session) = slot.checkout().await
+        {
+            drop_cached(&mut session.connection).await;
         }
     }
 }
@@ -85,7 +99,7 @@ impl Default for LanPool {
     }
 }
 
-/// Run a bounded LAN broadcast scan and return redacted results.
+/// Run a bounded LAN broadcast scan and return announcements (vendor IDs stay crate-internal).
 pub async fn discover_units(seconds: u64) -> Result<Vec<DiscoveredUnit>, String> {
     let disco = Discovery::new().map_err(|e| format!("discovery init failed: {e}"))?;
     let found = disco.scan(Duration::from_secs(seconds.clamp(1, 15))).await;
@@ -95,10 +109,22 @@ pub async fn discover_units(seconds: u64) -> Result<Vec<DiscoveredUnit>, String>
         .map(|info| DiscoveredUnit {
             masked_vendor_id: mask_identifier(&info.id),
             masked_product_id: info.product_key.as_deref().map(mask_identifier),
+            vendor_id: info.id,
             addr: info.ip.to_string(),
-            protocol: format!("{:?}", info.version),
+            protocol: protocol_label(info.version).to_owned(),
         })
         .collect())
+}
+
+fn protocol_label(version: Option<rustuya::tokio::Version>) -> &'static str {
+    match version {
+        Some(rustuya::tokio::Version::V3_1) => "3.1",
+        Some(rustuya::tokio::Version::V3_2) => "3.2",
+        Some(rustuya::tokio::Version::V3_3) => "3.3",
+        Some(rustuya::tokio::Version::V3_4) => "3.4",
+        Some(rustuya::tokio::Version::V3_5) => "3.5",
+        Some(rustuya::tokio::Version::Auto) | None => "auto",
+    }
 }
 
 /// Connection parameters for one enrolled device.
@@ -117,19 +143,27 @@ pub async fn probe_device_dps(
 ) -> Result<Vec<ObservedDp>, String> {
     let deadline = tokio::time::Instant::now() + PROBE_BUDGET;
     let slot = pool.slot(ep.device_key).await;
-    let Ok(mut guard) = tokio::time::timeout_at(deadline, slot.lock()).await else {
+    let Ok(Some(mut session)) = tokio::time::timeout_at(deadline, slot.checkout()).await else {
         return Err("device is busy with another command".to_owned());
     };
-    match tokio::time::timeout_at(deadline, probe_locked(&mut guard, &ep, pool.port, 2)).await {
-        Ok(res) => res,
+    match tokio::time::timeout_at(
+        deadline,
+        probe_session(&mut session.connection, &ep, pool.port, 2),
+    )
+    .await
+    {
+        Ok(res) => {
+            session.recycle();
+            res
+        }
         Err(_) => {
-            drop_cached(&mut guard).await;
+            drop_cached(&mut session.connection).await;
             Err("device status probe timed out".to_owned())
         }
     }
 }
 
-/// Probe only when no other command currently holds the device lock.
+/// Probe only when no other command currently owns the device session.
 ///
 /// Background status refreshes use this so they never queue behind or stall user toggles.
 pub async fn probe_device_dps_if_idle(
@@ -138,19 +172,27 @@ pub async fn probe_device_dps_if_idle(
 ) -> Result<Option<Vec<ObservedDp>>, String> {
     let deadline = tokio::time::Instant::now() + PROBE_BUDGET;
     let slot = pool.slot(ep.device_key).await;
-    let Ok(mut guard) = slot.try_lock() else {
+    let Some(mut session) = slot.try_checkout() else {
         return Ok(None);
     };
-    match tokio::time::timeout_at(deadline, probe_locked(&mut guard, &ep, pool.port, 2)).await {
-        Ok(res) => res.map(Some),
+    match tokio::time::timeout_at(
+        deadline,
+        probe_session(&mut session.connection, &ep, pool.port, 2),
+    )
+    .await
+    {
+        Ok(res) => {
+            session.recycle();
+            res.map(Some)
+        }
         Err(_) => {
-            drop_cached(&mut guard).await;
+            drop_cached(&mut session.connection).await;
             Err("device status probe timed out".to_owned())
         }
     }
 }
 
-async fn probe_locked(
+async fn probe_session(
     guard: &mut Option<CachedConn>,
     ep: &LanEndpoint<'_>,
     port: u16,
@@ -195,10 +237,11 @@ mod tests {
     #[test]
     fn masks_discovered_unit_identifiers() {
         let unit = DiscoveredUnit {
+            vendor_id: "0123456789abcdef012345".to_owned(),
             masked_vendor_id: mask_identifier("0123456789abcdef012345"),
             masked_product_id: Some(mask_identifier("product-key")),
             addr: "192.0.2.10".to_owned(),
-            protocol: "V3_5".to_owned(),
+            protocol: "3.5".to_owned(),
         };
         assert!(!unit.masked_vendor_id.contains("0123456789"));
         assert!(unit.masked_product_id.is_some());
@@ -221,7 +264,7 @@ mod tests {
     async fn probe_if_idle_skips_busy_device_immediately() {
         let pool = LanPool::new();
         let slot = pool.slot("home:busy").await;
-        let _held = slot.lock().await;
+        let _held = slot.checkout().await.expect("socket available");
         let res = tokio::time::timeout(
             Duration::from_millis(200),
             probe_device_dps_if_idle(

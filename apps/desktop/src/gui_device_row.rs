@@ -13,9 +13,9 @@ use serde_json::{Value, json};
 pub fn build_device_row(ctx: &UiCtx, dev: &Value) -> adw::ExpanderRow {
     let did = s(dev, "id");
     let name = s(dev, "name");
-    let channels: Vec<Value> = ctx
+    let channels: Vec<&Value> = ctx
         .arr("channels")
-        .into_iter()
+        .iter()
         .filter(|c| s(c, "device_id") == did)
         .collect();
     let host = dev

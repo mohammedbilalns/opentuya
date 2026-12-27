@@ -223,11 +223,27 @@ fn exit_code_for_response(resp: &Value) -> u8 {
             ) => EXIT_INVALID,
             _ => EXIT_FAIL,
         },
-        Some("command.result") => match resp.get("status").and_then(Value::as_str) {
-            Some("confirmed") => EXIT_OK,
-            Some("unknown") => EXIT_PARTIAL,
-            _ => EXIT_FAIL,
-        },
+        Some("ok") if resp["data"]["group"].is_string() => {
+            let any = |key: &str| {
+                resp["data"][key]
+                    .as_array()
+                    .is_some_and(|items| !items.is_empty())
+            };
+            if any("unknown") || (any("confirmed") && (any("failed") || any("unavailable"))) {
+                EXIT_PARTIAL
+            } else if any("failed") || any("unavailable") {
+                EXIT_FAIL
+            } else {
+                EXIT_OK
+            }
+        }
+        Some("ok" | "command.result") if resp["status"].is_string() => {
+            match resp.get("status").and_then(Value::as_str) {
+                Some("confirmed") => EXIT_OK,
+                Some("unknown") => EXIT_PARTIAL,
+                _ => EXIT_FAIL,
+            }
+        }
         Some("group.result") => match resp.get("status").and_then(Value::as_str) {
             Some("confirmed") => EXIT_OK,
             Some("partial" | "unknown") => EXIT_PARTIAL,
@@ -427,6 +443,34 @@ mod tests {
 
     fn argv(items: &[&str]) -> Vec<String> {
         items.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn real_daemon_uncertainty_and_partial_groups_do_not_report_success() {
+        for (response, expected) in [
+            (
+                serde_json::json!({"event":"ok","status":"unknown"}),
+                EXIT_PARTIAL,
+            ),
+            (
+                serde_json::json!({"event":"ok","status":"failed"}),
+                EXIT_FAIL,
+            ),
+            (
+                serde_json::json!({"event":"ok","data":{"group":"g","confirmed":[{}],"unavailable":[{}]}}),
+                EXIT_PARTIAL,
+            ),
+            (
+                serde_json::json!({"event":"ok","data":{"group":"g","failed":[{}]}}),
+                EXIT_FAIL,
+            ),
+            (
+                serde_json::json!({"event":"ok","data":{"group":"g","confirmed":[{}]}}),
+                EXIT_OK,
+            ),
+        ] {
+            assert_eq!(exit_code_for_response(&response), expected);
+        }
     }
 
     #[test]

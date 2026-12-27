@@ -11,6 +11,8 @@ mod gui_automation_row;
 #[cfg(feature = "gtk")]
 mod gui_backup;
 #[cfg(feature = "gtk")]
+mod gui_cloud_import;
+#[cfg(feature = "gtk")]
 mod gui_device_actions;
 #[cfg(feature = "gtk")]
 mod gui_device_row;
@@ -29,7 +31,13 @@ mod gui_home;
 #[cfg(feature = "gtk")]
 mod gui_import;
 #[cfg(feature = "gtk")]
+mod gui_ipc;
+#[cfg(feature = "gtk")]
 mod gui_members;
+#[cfg(feature = "gtk")]
+mod gui_pages;
+#[cfg(feature = "gtk")]
+mod gui_refresh;
 #[cfg(feature = "gtk")]
 mod gui_rooms;
 #[cfg(feature = "gtk")]
@@ -40,6 +48,12 @@ mod gui_setup;
 mod gui_sharing;
 #[cfg(feature = "gtk")]
 mod gui_shell;
+#[cfg(feature = "gtk")]
+mod gui_snapshot;
+#[cfg(feature = "gtk")]
+mod gui_subscription;
+#[cfg(feature = "gtk")]
+mod gui_switch_grid;
 #[cfg(feature = "gtk")]
 mod gui_switch_tile;
 #[cfg(feature = "gtk")]

@@ -2,7 +2,37 @@
 
 Release-mode measurements captured on the development machine against the targets in [plan.md](plan.md#5-lightweight-targets). Treat simulator timings as controller-overhead baselines, not physical LAN latency.
 
-## Environment
+## Eight switches on one device
+
+The production `group.set` handler was measured before and after the [dispatch changes](architecture.md#1-runtime). Each release run used one warm-up followed by 100 distinct request IDs with the same desired state. All eight channels had to confirm from a new report. One loopback Tuya 3.3 device returned synthetic data. The handler used a fake credential store, a temporary SQLite database on ext4, and the same machine for both builds (Linux 6.18.71-2-lts, Rust 1.95.0). Timing starts at the handler and ends with the durable result. It excludes Unix socket and GTK overhead.
+
+| Three quiet runs | Median p50 | Median p95 | Range of p95 |
+|---|---:|---:|---:|
+| Before | 21.67 ms | 36.54 ms | 34.99–38.44 ms |
+| After | 3.17 ms | 6.11 ms | 6.07–9.14 ms |
+
+The controller now reads the key once for all eight targets, reserves the request in one transaction and commits all outcomes for the device in another. The benchmark verifies one control frame per request. The median p95 fell by 83% in these runs. Storage contention remains significant. A separate run during heavy disk activity failed to confirm all targets. If reservation takes over one second, dispatch rejects late work before sending it to a device. Use the daemon's `diagnostics.export` timings to distinguish database waits from device waits.
+
+Run from the workspace root on a quiet machine. Point `TMPDIR` at the build directory to include local disk costs when the system temporary directory is memory-backed.
+
+```sh
+mkdir -p target
+TMPDIR="$PWD/target" cargo test --locked --release -p tuyad group_batches_multiple -- --nocapture
+```
+
+## Snapshot reads during contention
+
+The release daemon served 18 synthetic channels on three devices over its private Unix socket. Each request opened a new connection. After ten warm-up reads, three sets of 100 `ui.snapshot` requests produced a median p95 of 0.108 ms (range 0.079–0.169 ms). The initial pre-change sample was 0.443 ms. The timing includes reading the response bytes and excludes client JSON parsing and rendering.
+
+In a separate contention check, a temporary SQLite connection held a write transaction for about 300 ms. A rename waited 332 ms while a warm snapshot returned the previously committed name in 0.29 ms. The next read after the rename reflected the change. The earlier blocking implementation took 283 ms for the snapshot in this scenario. A cold cache or an entry older than one second still requires the worker.
+
+The GTK debug build opened under Xvfb and issued a successful status refresh against this database. No physical devices, live credentials or external services were required. This smoke test does not measure interactive rendering latency.
+
+## Earlier fixture baseline
+
+The environment, binary sizes and simulator samples below predate migration 006. They describe a different workload.
+
+### Environment
 
 | Field | Value |
 |---|---|
@@ -13,7 +43,7 @@ Release-mode measurements captured on the development machine against the target
 | Toolchain | `rustc 1.95.0` (`--release`) |
 | Network / devices | Local loopback / fake adapter (`3` simulated modules conceptually; `1` verified physical 2-node Unit C kept offline from benchmark) |
 
-## Release binary sizes
+### Release binary sizes
 
 | Binary | Size |
 |---|---:|
@@ -23,7 +53,7 @@ Release-mode measurements captured on the development machine against the target
 | `target/release/tuya-desktop` (default, no GTK) | `510K` |
 | `target/release/tuya-probe` | `2.2M` |
 
-## Measurements vs targets
+### Measurements vs targets
 
 | Metric | Target | Measured | Notes |
 |---|---:|---:|---|

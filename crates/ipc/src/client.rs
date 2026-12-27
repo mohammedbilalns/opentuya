@@ -1,6 +1,6 @@
 //! Async Unix socket IPC client for `tuyactl` and tests.
 
-use crate::protocol::{FrameReadError, IpcRequest, MAX_FRAME_BYTES, read_bounded_line};
+use crate::protocol::{FrameReadError, IpcRequest, MAX_RESPONSE_BYTES, read_bounded_line};
 use serde_json::Value;
 use std::io;
 use std::path::Path;
@@ -36,12 +36,14 @@ pub async fn open_subscription_stream(
 
     let mut reader = BufReader::new(read_half);
     let initial = read_value(&mut reader).await?;
+    // Keep the stream open for updates until the caller drops its reader.
+    write_half.forget();
     Ok((initial, reader))
 }
 
 /// Read the next JSON frame from an open subscription stream.
 pub async fn read_value<R: tokio::io::AsyncBufRead + Unpin>(reader: &mut R) -> io::Result<Value> {
-    match read_bounded_line(reader, MAX_FRAME_BYTES).await {
+    match read_bounded_line(reader, MAX_RESPONSE_BYTES).await {
         Ok(Some(line)) => serde_json::from_str(&line)
             .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err)),
         Ok(None) => Err(io::Error::new(

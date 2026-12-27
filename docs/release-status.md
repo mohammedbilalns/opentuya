@@ -2,7 +2,9 @@
 
 Summary of tested capabilities, hardware status, measurements, known limitations, and recovery procedures as of commit `7083b82`. **No release tag has been created yet.**
 
-## Verification checks (latest run)
+This report predates [migration 006](db.md#5-later-migrations) and the [daemon loopback measurements](performance.md).
+
+## Verification checks at that commit
 
 - `cargo fmt --all -- --check` — passed
 - `cargo clippy --workspace --all-targets -- -D warnings` — passed

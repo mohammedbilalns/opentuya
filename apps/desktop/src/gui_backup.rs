@@ -1,7 +1,7 @@
 //! Backup/restore, diagnostics export, and audit history expanders.
 
 use crate::gui_helpers::{
-    UiCtx, action_btn, empty_row, field_entry, i, plain_expander, plain_row, s,
+    UiCtx, action_btn, array, empty_row, field_entry, i, plain_expander, plain_row, s,
     show_message_dialog, spawn_ipc,
 };
 use adw::prelude::*;
@@ -141,28 +141,47 @@ pub(crate) fn build_backup_expander(ctx: &UiCtx) -> adw::ExpanderRow {
     expander
 }
 
-pub(crate) fn build_audit_expander(ctx: &UiCtx) -> adw::ExpanderRow {
-    let expander = plain_expander(
-        "Audit History",
-        Some("Recent home-scoped actions, newest first"),
-    );
-    let events = ctx.arr("audit");
-    if events.is_empty() {
-        expander.add_row(&empty_row(
-            "No audit events yet",
-            "Actions taken in this home appear here.",
-        ));
-        return expander;
+pub struct AuditRows {
+    pub expander: adw::ExpanderRow,
+    rows: Vec<adw::ActionRow>,
+}
+
+impl AuditRows {
+    pub fn new(snapshot: &Value) -> Self {
+        let mut audit = Self {
+            expander: plain_expander(
+                "Audit History",
+                Some("Recent home-scoped actions, newest first"),
+            ),
+            rows: Vec::new(),
+        };
+        audit.update(snapshot);
+        audit
     }
-    for ev in events.iter().take(25) {
-        let target = ev.get("target_id").and_then(Value::as_str).unwrap_or("-");
-        expander.add_row(&plain_row(
-            &format!("{} — {}", s(ev, "action"), s(ev, "outcome")),
-            Some(&format!(
-                "seq={} · target={target}",
-                i(ev, "seq").unwrap_or(0)
-            )),
-        ));
+
+    pub fn update(&mut self, snapshot: &Value) {
+        for row in self.rows.drain(..) {
+            self.expander.remove(&row);
+        }
+        let events = array(snapshot, "audit");
+        if events.is_empty() {
+            self.rows.push(empty_row(
+                "No audit events yet",
+                "Actions taken in this home appear here.",
+            ));
+        }
+        self.rows.extend(events.iter().take(25).map(|ev| {
+            let target = ev.get("target_id").and_then(Value::as_str).unwrap_or("-");
+            plain_row(
+                &format!("{} — {}", s(ev, "action"), s(ev, "outcome")),
+                Some(&format!(
+                    "seq={} · target={target}",
+                    i(ev, "seq").unwrap_or(0)
+                )),
+            )
+        }));
+        for row in &self.rows {
+            self.expander.add_row(row);
+        }
     }
-    expander
 }

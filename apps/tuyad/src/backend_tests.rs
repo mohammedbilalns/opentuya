@@ -107,8 +107,7 @@ async fn status_refreshes_stale_channel_state_from_lan() {
     let mut daemon = RealDaemon::open_at(&db_path, Arc::new(LoopbackSecretStore { key }))
         .expect("daemon opens with isolated database and secret store");
     daemon.lan_pool = LanPool::with_port(port);
-    {
-        let core = daemon.core.lock().expect("daemon state lock");
+    daemon.with_core(|core| {
         core.conn
             .execute(
                 "INSERT INTO devices (home_id, id, vendor_id, name, protocol, host_hint, key_ref)
@@ -130,7 +129,7 @@ async fn status_refreshes_stale_channel_state_from_lan() {
                 [HOME_ID],
             )
             .expect("stale state inserted");
-    }
+    }).await.expect("database available");
 
     let request = IpcRequest {
         v: PROTOCOL_VERSION,
@@ -175,8 +174,7 @@ async fn channel_set_confirms_from_a_fresh_lan_report() {
     let mut daemon = RealDaemon::open_at(&db_path, Arc::new(LoopbackSecretStore { key }))
         .expect("daemon opens with isolated database and secret store");
     daemon.lan_pool = LanPool::with_port(port);
-    {
-        let core = daemon.core.lock().expect("daemon state lock");
+    daemon.with_core(|core| {
         core.conn
             .execute(
                 "INSERT INTO devices (home_id, id, vendor_id, name, protocol, host_hint, key_ref)
@@ -198,7 +196,7 @@ async fn channel_set_confirms_from_a_fresh_lan_report() {
                 [HOME_ID],
             )
             .expect("initial state inserted");
-    }
+    }).await.expect("database available");
 
     let request = IpcRequest {
         v: PROTOCOL_VERSION,
@@ -216,17 +214,13 @@ async fn channel_set_confirms_from_a_fresh_lan_report() {
     };
     let response = daemon.handle(&request).await;
     assert_eq!(response["status"], "confirmed");
-    let observed: String = daemon
-        .core
-        .lock()
-        .expect("daemon state lock")
-        .conn
+    let observed: String = daemon.with_core(|core| core.conn
         .query_row(
             "SELECT value_json FROM observations WHERE home_id = ?1 AND channel_id = 'ch_loopback';",
             [HOME_ID],
             |row| row.get(0),
         )
-        .expect("fresh state is persisted");
+        .expect("fresh state is persisted")).await.expect("database available");
     assert_eq!(observed, "{\"type\":\"bool\",\"value\":true}");
 
     daemon

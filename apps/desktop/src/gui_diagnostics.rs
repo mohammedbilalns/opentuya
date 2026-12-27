@@ -30,7 +30,7 @@ fn build_device_diagnostics(ctx: &UiCtx) -> adw::ExpanderRow {
         ));
         return expander;
     }
-    for dev in &devices {
+    for dev in devices {
         let protocol = dev
             .get("protocol")
             .and_then(Value::as_str)
@@ -63,7 +63,7 @@ fn build_channel_verification(ctx: &UiCtx) -> adw::ExpanderRow {
         return expander;
     }
     let kinds = ["unknown", "switch", "master_switch", "meter"];
-    for ch in &channels {
+    for ch in channels {
         let cid = s(ch, "id");
         let cur_kind = s(ch, "kind");
         let row = plain_row(

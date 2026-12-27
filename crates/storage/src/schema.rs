@@ -4,7 +4,7 @@ use crate::error::StorageError;
 use rusqlite::Connection;
 
 /// Current released schema version bundled with this crate.
-pub const SCHEMA_VERSION: u32 = 5;
+pub const SCHEMA_VERSION: u32 = 6;
 
 /// Bounded SQLite busy timeout in milliseconds.
 pub const BUSY_TIMEOUT_MS: u32 = 5_000;
@@ -24,6 +24,9 @@ pub const AUTOMATION_SQL: &str = include_str!("../migrations/004_automation.sql"
 /// Optional verified meter samples and daily rollups.
 pub const METERS_SQL: &str = include_str!("../migrations/005_meters.sql");
 
+/// Durable IPC command requests and their per-target outcomes.
+pub const COMMAND_REQUESTS_SQL: &str = include_str!("../migrations/006_command_requests.sql");
+
 /// One forward SQLite migration step.
 #[derive(Debug, Clone, Copy)]
 pub struct Migration {
@@ -32,7 +35,7 @@ pub struct Migration {
 }
 
 /// Ordered forward migrations applied to fresh or older databases.
-pub const MIGRATIONS: [Migration; 5] = [
+pub const MIGRATIONS: [Migration; 6] = [
     Migration {
         version: 1,
         sql: BASELINE_SQL,
@@ -52,6 +55,10 @@ pub const MIGRATIONS: [Migration; 5] = [
     Migration {
         version: 5,
         sql: METERS_SQL,
+    },
+    Migration {
+        version: 6,
+        sql: COMMAND_REQUESTS_SQL,
     },
 ];
 

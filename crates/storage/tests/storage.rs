@@ -340,19 +340,13 @@ fn authorized_channels_enforces_roles_grants_expiry_revocation_and_isolation() {
 #[test]
 fn failed_migration_rolls_back_and_newer_schema_is_refused() {
     let conn = open_migrated_memory();
-    let broken_v6 = Migration {
-        version: 6,
-        sql: "CREATE TABLE partial_v6 (id TEXT PRIMARY KEY) STRICT;
+    let broken = Migration {
+        version: SCHEMA_VERSION + 1,
+        sql: "CREATE TABLE partial_migration (id TEXT PRIMARY KEY) STRICT;
               THIS IS INVALID SQL;",
     };
-    let set = [
-        MIGRATIONS[0],
-        MIGRATIONS[1],
-        MIGRATIONS[2],
-        MIGRATIONS[3],
-        MIGRATIONS[4],
-        broken_v6,
-    ];
+    let mut set = MIGRATIONS.to_vec();
+    set.push(broken);
     assert!(apply_migrations(&conn, &set).is_err());
 
     let version: u32 = conn
@@ -361,7 +355,7 @@ fn failed_migration_rolls_back_and_newer_schema_is_refused() {
     assert_eq!(version, SCHEMA_VERSION);
     let partial_exists: i64 = conn
         .query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'partial_v6';",
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'partial_migration';",
             [],
             |r| r.get(0),
         )
@@ -375,7 +369,7 @@ fn failed_migration_rolls_back_and_newer_schema_is_refused() {
         apply_migrations(&conn, &MIGRATIONS),
         Err(StorageError::NewerSchema {
             found: 99,
-            supported: 5
+            supported: SCHEMA_VERSION
         })
     ));
 }
@@ -401,9 +395,9 @@ fn upgrades_populated_v1_to_v2_and_filters_favourites_after_permission_changes()
     )
     .expect("seed v1");
 
-    // Forward-migrate populated v1 DB to latest (v3) and verify existing data stays intact.
+    // Forward-migrate the populated v1 DB and verify existing data stays intact.
     assert_eq!(
-        apply_migrations(&conn, &MIGRATIONS).expect("v3"),
+        apply_migrations(&conn, &MIGRATIONS).expect("upgrade to latest schema"),
         SCHEMA_VERSION
     );
 

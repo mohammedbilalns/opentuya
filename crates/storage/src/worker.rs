@@ -10,41 +10,19 @@ use crate::schema::{
 };
 use rusqlite::Connection;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, SyncSender, TrySendError};
+use std::sync::mpsc as blocking;
 use std::thread::{self, JoinHandle};
+use tokio::sync::{mpsc, oneshot};
 use tuya_domain::{HomeId, UserId};
 
 /// Default upper bound on queued database requests.
 pub const DEFAULT_QUEUE_CAPACITY: usize = 64;
 
-enum WorkerOp {
-    Bootstrap {
-        timezone: String,
-        reply: SyncSender<Result<LocalBootstrap, StorageError>>,
-    },
-    AuthorizedChannels {
-        home_id: HomeId,
-        user_id: UserId,
-        now_ms: i64,
-        reply: SyncSender<Result<Vec<AuthorizedChannel>, StorageError>>,
-    },
-    SchemaVersion {
-        reply: SyncSender<Result<u32, StorageError>>,
-    },
-    JournalMode {
-        reply: SyncSender<Result<String, StorageError>>,
-    },
-    ForeignKeysEnabled {
-        reply: SyncSender<Result<bool, StorageError>>,
-    },
-    BusyTimeoutMs {
-        reply: SyncSender<Result<i64, StorageError>>,
-    },
-}
+type WorkerOp<S> = Box<dyn FnOnce(&mut S) + Send>;
 
 /// Handle owning a single dedicated SQLite worker thread and bounded queue.
-pub struct DbWorker {
-    sender: Option<SyncSender<WorkerOp>>,
+pub struct DbWorker<S = Connection> {
+    sender: Option<mpsc::Sender<WorkerOp<S>>>,
     join: Option<JoinHandle<()>>,
     queue_capacity: usize,
     db_path: PathBuf,
@@ -64,6 +42,64 @@ impl DbWorker {
         timezone: &str,
         queue_capacity: usize,
     ) -> Result<Self, StorageError> {
+        Self::open_with(db_path, timezone, queue_capacity, |conn, _| Ok(conn))
+    }
+
+    pub fn bootstrap(&self, timezone: impl Into<String>) -> Result<LocalBootstrap, StorageError> {
+        let timezone = timezone.into();
+        self.call(move |conn| ensure_local_owner_and_home(conn, &timezone))
+    }
+
+    pub fn authorized_channels(
+        &self,
+        home_id: HomeId,
+        user_id: UserId,
+        now_ms: i64,
+    ) -> Result<Vec<AuthorizedChannel>, StorageError> {
+        self.call(move |conn| list_authorized_channels(conn, &home_id, &user_id, now_ms))
+    }
+
+    pub fn schema_version(&self) -> Result<u32, StorageError> {
+        self.call(|conn| schema_version(conn))
+    }
+
+    pub fn journal_mode(&self) -> Result<String, StorageError> {
+        self.call(|conn| journal_mode(conn))
+    }
+
+    pub fn foreign_keys_enabled(&self) -> Result<bool, StorageError> {
+        self.call(|conn| foreign_keys_enabled(conn))
+    }
+
+    pub fn busy_timeout_ms(&self) -> Result<i64, StorageError> {
+        self.call(|conn| busy_timeout_ms(conn))
+    }
+
+    fn call<T: Send + 'static>(
+        &self,
+        op: impl FnOnce(&mut Connection) -> Result<T, StorageError> + Send + 'static,
+    ) -> Result<T, StorageError> {
+        let (reply, rx) = blocking::sync_channel(1);
+        let sender = self.sender.as_ref().ok_or(StorageError::WorkerStopped)?;
+        enqueue(
+            sender,
+            Box::new(move |conn| {
+                let _ = reply.send(op(conn));
+            }),
+            self.queue_capacity,
+        )?;
+        rx.recv().map_err(|_| StorageError::WorkerStopped)?
+    }
+}
+
+impl<S: 'static> DbWorker<S> {
+    /// Construct connection-owned application state on the same dedicated thread as SQLite.
+    pub fn open_with(
+        db_path: &Path,
+        timezone: &str,
+        queue_capacity: usize,
+        build: impl FnOnce(Connection, &LocalBootstrap) -> Result<S, StorageError> + Send + 'static,
+    ) -> Result<Self, StorageError> {
         if queue_capacity == 0 {
             return Err(StorageError::Invariant {
                 message: "worker queue capacity must be greater than 0".to_owned(),
@@ -71,8 +107,9 @@ impl DbWorker {
         }
         prepare_private_db_file(db_path)?;
 
-        let (tx, rx) = mpsc::sync_channel::<WorkerOp>(queue_capacity);
-        let (ready_tx, ready_rx) = mpsc::sync_channel::<Result<LocalBootstrap, StorageError>>(1);
+        let (tx, mut rx) = mpsc::channel::<WorkerOp<S>>(queue_capacity);
+        let (ready_tx, ready_rx) =
+            blocking::sync_channel::<Result<LocalBootstrap, StorageError>>(1);
         let thread_path = db_path.to_path_buf();
         let tz = if timezone.trim().is_empty() {
             DEFAULT_TIMEZONE.to_owned()
@@ -83,7 +120,9 @@ impl DbWorker {
         let join = thread::Builder::new()
             .name("tuyad-db".to_owned())
             .spawn(move || {
-                let mut conn = match init_connection(&thread_path, &tz) {
+                let initialized = init_connection(&thread_path, &tz)
+                    .and_then(|(conn, boot)| build(conn, &boot).map(|state| (state, boot)));
+                let mut state = match initialized {
                     Ok((conn, bootstrap)) => {
                         let _ = ready_tx.send(Ok(bootstrap));
                         conn
@@ -93,8 +132,8 @@ impl DbWorker {
                         return;
                     }
                 };
-                while let Ok(op) = rx.recv() {
-                    handle_op(&mut conn, op);
+                while let Some(op) = rx.blocking_recv() {
+                    op(&mut state);
                 }
             })?;
 
@@ -120,6 +159,13 @@ impl DbWorker {
         })
     }
 
+    /// Number of queued operations, excluding the one currently running.
+    pub fn queue_depth(&self) -> usize {
+        self.sender
+            .as_ref()
+            .map_or(0, |sender| self.queue_capacity - sender.capacity())
+    }
+
     pub fn db_path(&self) -> &Path {
         &self.db_path
     }
@@ -128,85 +174,50 @@ impl DbWorker {
         &self.initial_bootstrap
     }
 
-    pub fn bootstrap(&self, timezone: impl Into<String>) -> Result<LocalBootstrap, StorageError> {
-        let (reply, rx) = mpsc::sync_channel(1);
-        self.dispatch(WorkerOp::Bootstrap {
-            timezone: timezone.into(),
-            reply,
-        })?;
-        rx.recv().map_err(|_| StorageError::WorkerStopped)?
-    }
-
-    pub fn authorized_channels(
+    /// Apply backpressure without blocking an executor. Once queued, a transaction runs
+    /// to completion even if its client disconnects before receiving the reply.
+    pub async fn execute<T: Send + 'static>(
         &self,
-        home_id: HomeId,
-        user_id: UserId,
-        now_ms: i64,
-    ) -> Result<Vec<AuthorizedChannel>, StorageError> {
-        let (reply, rx) = mpsc::sync_channel(1);
-        self.dispatch(WorkerOp::AuthorizedChannels {
-            home_id,
-            user_id,
-            now_ms,
-            reply,
-        })?;
-        rx.recv().map_err(|_| StorageError::WorkerStopped)?
-    }
-
-    pub fn schema_version(&self) -> Result<u32, StorageError> {
-        let (reply, rx) = mpsc::sync_channel(1);
-        self.dispatch(WorkerOp::SchemaVersion { reply })?;
-        rx.recv().map_err(|_| StorageError::WorkerStopped)?
-    }
-
-    pub fn journal_mode(&self) -> Result<String, StorageError> {
-        let (reply, rx) = mpsc::sync_channel(1);
-        self.dispatch(WorkerOp::JournalMode { reply })?;
-        rx.recv().map_err(|_| StorageError::WorkerStopped)?
-    }
-
-    pub fn foreign_keys_enabled(&self) -> Result<bool, StorageError> {
-        let (reply, rx) = mpsc::sync_channel(1);
-        self.dispatch(WorkerOp::ForeignKeysEnabled { reply })?;
-        rx.recv().map_err(|_| StorageError::WorkerStopped)?
-    }
-
-    pub fn busy_timeout_ms(&self) -> Result<i64, StorageError> {
-        let (reply, rx) = mpsc::sync_channel(1);
-        self.dispatch(WorkerOp::BusyTimeoutMs { reply })?;
-        rx.recv().map_err(|_| StorageError::WorkerStopped)?
-    }
-
-    /// Close the request queue and wait for the worker thread to exit cleanly.
-    pub fn close(mut self) -> Result<(), StorageError> {
-        self.shutdown();
-        Ok(())
-    }
-
-    fn dispatch(&self, op: WorkerOp) -> Result<(), StorageError> {
+        op: impl FnOnce(&mut S) -> T + Send + 'static,
+    ) -> Result<T, StorageError> {
         let sender = self.sender.as_ref().ok_or(StorageError::WorkerStopped)?;
-        enqueue(sender, op, self.queue_capacity)
+        let (reply, rx) = oneshot::channel();
+        sender
+            .send(Box::new(move |state| {
+                let _ = reply.send(op(state));
+            }))
+            .await
+            .map_err(|_| StorageError::WorkerStopped)?;
+        rx.await.map_err(|_| StorageError::WorkerStopped)
     }
 
-    fn shutdown(&mut self) {
+    /// Drain the queue and join the worker on the calling thread.
+    pub fn close(mut self) -> Result<(), StorageError> {
+        self.shutdown()
+    }
+}
+
+impl<S> DbWorker<S> {
+    fn shutdown(&mut self) -> Result<(), StorageError> {
         self.sender.take();
         if let Some(join) = self.join.take() {
-            let _ = join.join();
+            join.join().map_err(|_| StorageError::WorkerStopped)?;
         }
+        Ok(())
     }
 }
 
-impl Drop for DbWorker {
+impl<S> Drop for DbWorker<S> {
     fn drop(&mut self) {
-        self.shutdown();
+        let _ = self.shutdown();
     }
 }
 
-fn enqueue<T>(sender: &SyncSender<T>, item: T, limit: usize) -> Result<(), StorageError> {
+fn enqueue<T>(sender: &mpsc::Sender<T>, item: T, limit: usize) -> Result<(), StorageError> {
     match sender.try_send(item) {
         Ok(()) => Ok(()),
-        Err(TrySendError::Full(_)) => Err(StorageError::QueueFull { limit }),
-        Err(TrySendError::Disconnected(_)) => Err(StorageError::WorkerStopped),
+        Err(mpsc::error::TrySendError::Full(_)) => Err(StorageError::QueueFull { limit }),
+        Err(mpsc::error::TrySendError::Closed(_)) => Err(StorageError::WorkerStopped),
     }
 }
 
@@ -222,41 +233,13 @@ fn init_connection(
     Ok((conn, bootstrap))
 }
 
-fn handle_op(conn: &mut Connection, op: WorkerOp) {
-    match op {
-        WorkerOp::Bootstrap { timezone, reply } => {
-            let _ = reply.send(ensure_local_owner_and_home(conn, &timezone));
-        }
-        WorkerOp::AuthorizedChannels {
-            home_id,
-            user_id,
-            now_ms,
-            reply,
-        } => {
-            let _ = reply.send(list_authorized_channels(conn, &home_id, &user_id, now_ms));
-        }
-        WorkerOp::SchemaVersion { reply } => {
-            let _ = reply.send(schema_version(conn));
-        }
-        WorkerOp::JournalMode { reply } => {
-            let _ = reply.send(journal_mode(conn));
-        }
-        WorkerOp::ForeignKeysEnabled { reply } => {
-            let _ = reply.send(foreign_keys_enabled(conn));
-        }
-        WorkerOp::BusyTimeoutMs { reply } => {
-            let _ = reply.send(busy_timeout_ms(conn));
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn bounded_queue_returns_queue_full_instead_of_blocking() {
-        let (tx, _rx) = mpsc::sync_channel::<u8>(1);
+        let (tx, _rx) = mpsc::channel::<u8>(1);
         enqueue(&tx, 1, 1).expect("first item fits");
         assert!(matches!(
             enqueue(&tx, 2, 1),

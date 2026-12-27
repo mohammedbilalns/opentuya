@@ -1,11 +1,14 @@
 //! One-click "Configure Switches" dialog for enabling probed DPs without manual dropdowns.
 
 use crate::gui_format::{is_bool_channel, parse_observation_summary};
-use crate::gui_helpers::{UiCtx, action_btn, b, i, plain_row, s, show_message_dialog, spawn_ipc};
+use crate::gui_helpers::{
+    UiCtx, action_btn, array, b, i, plain_row, s, show_message_dialog, spawn_ipc,
+};
 use adw::prelude::*;
 use gtk4 as gtk;
 use libadwaita as adw;
 use serde_json::{Value, json};
+use std::rc::Rc;
 
 /// Open a clean Smart Life-style checklist dialog for enabling verified switch DPs on one device.
 pub fn open_configure_switches_dialog(
@@ -14,9 +17,9 @@ pub fn open_configure_switches_dialog(
     device_id: &str,
     device_name: &str,
 ) {
-    let channels: Vec<Value> = ctx
-        .arr("channels")
-        .into_iter()
+    let snapshot = Rc::clone(&ctx.latest.borrow());
+    let channels: Vec<&Value> = array(&snapshot, "channels")
+        .iter()
         .filter(|c| s(c, "device_id") == device_id)
         .collect();
 
@@ -36,16 +39,14 @@ pub fn open_configure_switches_dialog(
     if has_dp1 && has_dp2 && !has_dp13 {
         let preset_btn = action_btn("Enable 2-Node Preset (DP 1 & DP 2)", true);
         let ctx_pr = ctx.clone();
-        let chs_pr = channels.clone();
-        let preset_done = preset_btn.clone();
+        let targets: Vec<String> = channels
+            .iter()
+            .filter(|c| is_bool_channel(c) && matches!(i(c, "lan_dp"), Some(1 | 2)))
+            .map(|c| s(c, "id"))
+            .collect();
         preset_btn.connect_clicked(move |btn| {
             btn.set_sensitive(false);
-            let targets: Vec<String> = chs_pr
-                .iter()
-                .filter(|c| is_bool_channel(c) && matches!(i(c, "lan_dp"), Some(1 | 2)))
-                .map(|c| s(c, "id"))
-                .collect();
-            enable_next(ctx_pr.clone(), targets, preset_done.clone());
+            enable_next(ctx_pr.clone(), targets.clone(), btn.clone());
         });
         body.append(&preset_btn);
     }
@@ -76,13 +77,15 @@ pub fn open_configure_switches_dialog(
             sw.set_active(enabled);
             sw.set_valign(gtk::Align::Center);
             let ctx_t = ctx.clone();
-            let row_t = row.clone();
+            let row_t = row.downgrade();
             let cid_t = cid.clone();
             sw.connect_state_set(move |w, on| {
                 w.set_sensitive(false);
                 let w_done = w.clone();
                 let ctx_done = ctx_t.clone();
-                let row_done = row_t.clone();
+                let Some(row_done) = row_t.upgrade() else {
+                    return gtk::glib::Propagation::Stop;
+                };
                 let cid_done = cid_t.clone();
                 let kind = if on { "switch" } else { "unknown" };
                 spawn_ipc(
@@ -150,9 +153,11 @@ pub fn open_configure_switches_dialog(
         .child(&toolbar)
         .build();
     let close_btn = action_btn("Done", false);
-    let dlg_c = dialog.clone();
+    let dlg_c = dialog.downgrade();
     close_btn.connect_clicked(move |_| {
-        dlg_c.close();
+        if let Some(dialog) = dlg_c.upgrade() {
+            dialog.close();
+        }
     });
     header.pack_end(&close_btn);
     let ctx_closed = ctx.clone();

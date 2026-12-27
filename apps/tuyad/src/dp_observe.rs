@@ -1,156 +1,143 @@
 //! Device connection lookups and observed DP persistence.
 
-use crate::backend::{DaemonCore, now_ms, ok_frame};
+use crate::backend::now_ms;
 use crate::lan::ObservedDp;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Result, params};
 use serde_json::{Value, json};
 use tuya_ipc::ErrorCode;
 
-pub type DeviceConnInfo = (String, String, Option<String>, Option<String>);
-
-#[derive(Debug, Clone)]
-pub struct DeviceProbeTarget {
-    pub home_id: String,
-    pub device_id: String,
-    pub vendor_id: String,
-    pub addr: String,
-    pub protocol: Option<String>,
-    pub key_ref: String,
+pub(crate) struct DeviceConnection {
+    pub(crate) vendor_id: String,
+    pub(crate) addr: String,
+    pub(crate) protocol: Option<String>,
+    pub(crate) key_ref: String,
 }
 
-pub fn list_probe_targets(core: &DaemonCore, home_id: &str) -> Vec<DeviceProbeTarget> {
-    let Ok(mut stmt) = core.conn.prepare(
-        "SELECT id, vendor_id, host_hint, protocol, key_ref
-         FROM devices
+pub(crate) fn list_probe_targets(conn: &Connection, home_id: &str) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT id FROM devices
          WHERE home_id = ?1
            AND host_hint IS NOT NULL AND trim(host_hint) <> ''
            AND key_ref IS NOT NULL AND trim(key_ref) <> ''
          ORDER BY id;",
-    ) else {
-        return Vec::new();
-    };
-    stmt.query_map([home_id], |row| {
-        Ok(DeviceProbeTarget {
-            home_id: home_id.to_owned(),
-            device_id: row.get(0)?,
-            vendor_id: row.get(1)?,
-            addr: row.get(2)?,
-            protocol: row.get(3)?,
-            key_ref: row.get(4)?,
-        })
-    })
-    .ok()
-    .map(|rows| rows.filter_map(Result::ok).collect())
-    .unwrap_or_default()
+    )?;
+    stmt.query_map([home_id], |row| row.get(0))?.collect()
 }
 
-pub fn lookup_device_conn(
-    core: &DaemonCore,
+pub(crate) fn lookup_device_conn(
+    conn: &Connection,
     home_id: &str,
     dev_id: &str,
-) -> Result<DeviceConnInfo, (ErrorCode, String)> {
-    core.conn
+) -> std::result::Result<DeviceConnection, (ErrorCode, String)> {
+    let (vendor_id, host, protocol, key_ref) = conn
         .query_row(
             "SELECT vendor_id, host_hint, protocol, key_ref FROM devices WHERE home_id = ?1 AND id = ?2;",
             params![home_id, dev_id],
-            |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?, r.get::<_, Option<String>>(3)?)),
+            |row| Ok((row.get(0)?, row.get::<_, Option<String>>(1)?, row.get(2)?, row.get::<_, Option<String>>(3)?)),
         )
         .optional()
-        .map_err(|e| (ErrorCode::InternalError, e.to_string()))?
-        .ok_or_else(|| (ErrorCode::NotFound, "device not found".to_owned()))
-        .and_then(|(vid, host, proto, kref)| {
-            let addr = host.filter(|s| !s.trim().is_empty()).ok_or_else(|| {
-                (ErrorCode::Offline, "device has no IP host hint; set it before probing".to_owned())
-            })?;
-            Ok((vid, addr, proto, kref))
-        })
+        .map_err(|error| (ErrorCode::InternalError, error.to_string()))?
+        .ok_or_else(|| (ErrorCode::NotFound, "device not found".to_owned()))?;
+    let addr = host
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| {
+            (
+                ErrorCode::Offline,
+                "device has no IP host hint; set it before probing".to_owned(),
+            )
+        })?;
+    let key_ref = key_ref
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| {
+            (
+                ErrorCode::Forbidden,
+                "device has no stored keyring reference".to_owned(),
+            )
+        })?;
+    Ok(DeviceConnection {
+        vendor_id,
+        addr,
+        protocol,
+        key_ref,
+    })
 }
 
-/// Persist fresh observed DPs for existing channels of one device and update `last_seen_ms`.
+/// Persist fresh DPs for existing channels and update the device's last-seen time.
+/// The caller owns the transaction and serializes reports for the device through commit.
 pub fn record_observed_dps(
-    core: &mut DaemonCore,
+    conn: &Connection,
     home_id: &str,
     device_id: &str,
     dps: &[ObservedDp],
-) {
-    if dps.is_empty() {
-        return;
+) -> Result<()> {
+    if !dps.is_empty() {
+        record_dps(conn, home_id, device_id, dps, false)?;
     }
-    let ts = now_ms();
-    let _ = core.conn.execute(
-        "UPDATE devices SET last_seen_ms = ?1 WHERE home_id = ?2 AND id = ?3;",
-        params![ts, home_id, device_id],
-    );
-    for item in dps {
-        let Ok(value_json) = serde_json::to_string(&item.value) else {
-            continue;
-        };
-        for channel_id in channel_ids_for_dp(&core.conn, home_id, device_id, item.dp) {
-            upsert_lan_observation(&core.conn, home_id, &channel_id, &value_json, ts);
-        }
-    }
+    Ok(())
 }
 
-pub fn record_probed_dps(
-    core: &mut DaemonCore,
-    req_id: &str,
-    home_id: &str,
-    dev_id: &str,
-    dps: &[ObservedDp],
-) -> Value {
-    let ts = now_ms();
-    let _ = core.conn.execute(
-        "UPDATE devices SET last_seen_ms = ?1 WHERE home_id = ?2 AND id = ?3;",
-        params![ts, home_id, dev_id],
-    );
-    let mut recorded = Vec::new();
-    for item in dps {
-        let ch_id = format!("{dev_id}_dp{}", item.dp);
-        let name = format!("DP {}", item.dp);
-        let _ = core.conn.execute(
-            "INSERT OR IGNORE INTO channels (home_id, id, device_id, name, kind, lan_dp, lan_verified, cloud_verified)
-             VALUES (?1, ?2, ?3, ?4, 'unknown', ?5, 0, 0);",
-            params![home_id, ch_id, dev_id, name, i64::from(item.dp)],
-        );
-        let Ok(value_json) = serde_json::to_string(&item.value) else {
-            continue;
-        };
-        for channel_id in channel_ids_for_dp(&core.conn, home_id, dev_id, item.dp) {
-            upsert_lan_observation(&core.conn, home_id, &channel_id, &value_json, ts);
-            recorded.push(json!({ "channel_id": channel_id, "dp": item.dp, "value": item.value }));
-        }
-    }
-    ok_frame(
-        req_id,
-        json!({ "dps": recorded, "note": "new DPs remain read-only until owner verifies them" }),
-    )
-}
-
-fn channel_ids_for_dp(conn: &Connection, home_id: &str, device_id: &str, dp: u16) -> Vec<String> {
-    let Ok(mut stmt) = conn
-        .prepare("SELECT id FROM channels WHERE home_id = ?1 AND device_id = ?2 AND lan_dp = ?3;")
-    else {
-        return Vec::new();
-    };
-    stmt.query_map(params![home_id, device_id, i64::from(dp)], |r| r.get(0))
-        .ok()
-        .map(|rows| rows.filter_map(Result::ok).collect())
-        .unwrap_or_default()
-}
-
-fn upsert_lan_observation(
+/// Persist a probe and register previously unseen DPs as read-only channels.
+pub(crate) fn record_probed_dps(
     conn: &Connection,
     home_id: &str,
-    channel_id: &str,
-    value_json: &str,
-    ts: i64,
-) {
-    let _ = conn.execute(
+    device_id: &str,
+    dps: &[ObservedDp],
+) -> Result<Vec<Value>> {
+    record_dps(conn, home_id, device_id, dps, true)
+}
+
+fn record_dps(
+    conn: &Connection,
+    home_id: &str,
+    device_id: &str,
+    dps: &[ObservedDp],
+    register_unknown: bool,
+) -> Result<Vec<Value>> {
+    let ts = now_ms();
+    conn.execute(
+        "UPDATE devices SET last_seen_ms = ?1 WHERE home_id = ?2 AND id = ?3;",
+        params![ts, home_id, device_id],
+    )?;
+    let mut observe = conn.prepare_cached(
         "INSERT INTO observations (home_id, channel_id, value_json, source, revision, observed_ms)
-         VALUES (?1, ?2, ?3, 'lan', 1, ?4)
+         SELECT home_id, id, ?4, 'lan', 1, ?5
+         FROM channels WHERE home_id = ?1 AND device_id = ?2 AND lan_dp = ?3
          ON CONFLICT(home_id, channel_id) DO UPDATE SET
            value_json = excluded.value_json, source = 'lan',
-           revision = observations.revision + 1, observed_ms = excluded.observed_ms;",
-        params![home_id, channel_id, value_json, ts],
-    );
+           revision = observations.revision + 1, observed_ms = excluded.observed_ms
+         RETURNING channel_id;",
+    )?;
+    let mut recorded = Vec::new();
+    for item in dps.iter().filter(|item| item.dp > 0) {
+        if register_unknown {
+            conn.prepare_cached(
+                "INSERT INTO channels (home_id, id, device_id, name, kind, lan_dp, lan_verified, cloud_verified)
+                 VALUES (?1, ?2, ?3, ?4, 'unknown', ?5, 0, 0)
+                 ON CONFLICT(home_id, device_id, lan_dp) DO NOTHING;",
+            )?.execute(params![
+                home_id,
+                format!("{device_id}_dp{}", item.dp),
+                device_id,
+                format!("DP {}", item.dp),
+                i64::from(item.dp),
+            ])?;
+        }
+        let value_json = serde_json::to_string(&item.value)
+            .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
+        let mut rows = observe.query(params![
+            home_id,
+            device_id,
+            i64::from(item.dp),
+            value_json,
+            ts
+        ])?;
+        while let Some(row) = rows.next()? {
+            if register_unknown {
+                let channel_id = row.get::<_, String>(0)?;
+                recorded
+                    .push(json!({"channel_id": channel_id, "dp": item.dp, "value": item.value}));
+            }
+        }
+    }
+    Ok(recorded)
 }

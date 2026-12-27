@@ -11,8 +11,10 @@ use tuya_domain::RequestId;
 /// Supported IPC wire protocol version.
 pub const PROTOCOL_VERSION: u32 = 1;
 
-/// Maximum wire frame size in bytes (excluding trailing newline).
+/// Maximum request frame size in bytes (excluding trailing newline).
 pub const MAX_FRAME_BYTES: usize = 64 * 1024;
+/// Bounded snapshot response, including larger homes and recent audit history.
+pub const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 
 /// Default bounded per-subscriber queue depth so slow clients cannot stall processing.
 pub const DEFAULT_SUBSCRIBER_QUEUE: usize = 32;

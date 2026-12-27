@@ -54,8 +54,7 @@ async fn group_dispatches_to_both_devices_before_waiting_for_reports() {
     let mut daemon = RealDaemon::open_at(&db_path, Arc::new(LoopbackSecretStore { key }))
         .expect("daemon opens with isolated database and secret store");
     daemon.lan_pool = LanPool::with_port(port);
-    {
-        let core = daemon.core.lock().expect("daemon state lock");
+    daemon.with_core(|core| {
         for (device_id, vendor_id, channel_id) in [
             ("dev_one", DEVICE_ID, "ch_one"),
             ("dev_two", "11234567890123456789ab", "ch_two"),
@@ -89,7 +88,7 @@ async fn group_dispatches_to_both_devices_before_waiting_for_reports() {
                 )
                 .expect("group channel inserted");
         }
-    }
+    }).await.expect("database available");
 
     let request = IpcRequest {
         v: PROTOCOL_VERSION,
@@ -141,7 +140,11 @@ async fn group_batches_multiple_channels_on_one_device_into_one_command() {
             if command == CommandType::Control.code() {
                 server_count.fetch_add(1, Ordering::Relaxed);
             }
-            if stream.write_all(&two_channel_status_frame()).await.is_err() {
+            if stream
+                .write_all(&eight_channel_status_frame())
+                .await
+                .is_err()
+            {
                 break;
             }
         }
@@ -152,8 +155,7 @@ async fn group_batches_multiple_channels_on_one_device_into_one_command() {
     let mut daemon = RealDaemon::open_at(&db_path, Arc::new(LoopbackSecretStore { key }))
         .expect("daemon opens with isolated database and secret store");
     daemon.lan_pool = LanPool::with_port(port);
-    {
-        let core = daemon.core.lock().expect("daemon state lock");
+    daemon.with_core(|core| {
         core.conn
             .execute(
                 "INSERT INTO devices (home_id, id, vendor_id, name, protocol, host_hint, key_ref)
@@ -167,7 +169,8 @@ async fn group_batches_multiple_channels_on_one_device_into_one_command() {
                 [HOME_ID],
             )
             .expect("test group inserted");
-        for (channel_id, dp) in [("ch_pair_a", 1_i64), ("ch_pair_b", 2_i64)] {
+        for dp in 1_i64..=8 {
+            let channel_id = format!("ch_pair_{dp}");
             core.conn
                 .execute(
                     "INSERT INTO channels (home_id, id, device_id, name, kind, lan_dp, lan_verified)
@@ -178,13 +181,13 @@ async fn group_batches_multiple_channels_on_one_device_into_one_command() {
             core.conn
                 .execute(
                     "INSERT INTO group_channels (home_id, group_id, channel_id) VALUES (?1, 'grp_pair', ?2);",
-                    [HOME_ID, channel_id],
+                    [HOME_ID, channel_id.as_str()],
                 )
                 .expect("group channel inserted");
         }
-    }
+    }).await.expect("database available");
 
-    let request = IpcRequest {
+    let mut request = IpcRequest {
         v: PROTOCOL_VERSION,
         id: "group_same_device".to_owned(),
         op: "group.set".to_owned(),
@@ -203,9 +206,31 @@ async fn group_batches_multiple_channels_on_one_device_into_one_command() {
         .expect("one physical-device batch receives a fresh report");
     assert_eq!(
         response["data"]["confirmed"].as_array().map(Vec::len),
-        Some(2)
+        Some(8)
     );
     assert_eq!(command_count.load(Ordering::Relaxed), 1);
+
+    // Exercise the same path as a real IPC handler, including durable request
+    // reservation, OS-store adapter call, loopback protocol, and SQLite commit.
+    let mut samples = Vec::new();
+    for index in 0..100 {
+        request.id = format!("bench_group_{index}");
+        let start = std::time::Instant::now();
+        let response = daemon.handle(&request).await;
+        samples.push(start.elapsed());
+        assert_eq!(
+            response["data"]["confirmed"].as_array().map(Vec::len),
+            Some(8),
+            "loopback request {index} took {:?}: {response}",
+            start.elapsed()
+        );
+    }
+    samples.sort();
+    assert_eq!(command_count.load(Ordering::Relaxed), 101);
+    println!(
+        "8-channel loopback: 100 requests, p50={:?} p95={:?}",
+        samples[49], samples[94]
+    );
 
     daemon.lan_pool.evict(&format!("{HOME_ID}:dev_pair")).await;
     server.abort();
@@ -214,11 +239,13 @@ async fn group_batches_multiple_channels_on_one_device_into_one_command() {
     let _ = std::fs::remove_dir_all(db_dir);
 }
 
-fn two_channel_status_frame() -> Vec<u8> {
+fn eight_channel_status_frame() -> Vec<u8> {
     let cipher = TuyaCipher::new(LOCAL_KEY).expect("synthetic device key is valid");
     let encrypted = cipher
-        .ecb_encrypt(br#"{"dps":{"1":true,"2":true}}"#)
-        .expect("two-channel status payload encrypts");
+        .ecb_encrypt(
+            br#"{"dps":{"1":true,"2":true,"3":true,"4":true,"5":true,"6":true,"7":true,"8":true}}"#,
+        )
+        .expect("eight-channel status payload encrypts");
     let mut body = 0_u32.to_be_bytes().to_vec();
     body.extend_from_slice(&encrypted);
     frame::pack_55aa(

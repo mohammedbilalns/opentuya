@@ -1,22 +1,26 @@
 //! Shared GTK4/Libadwaita helpers, async IPC wrapper, and human-readable formatters.
 
+use crate::gui_ipc::IpcWorker;
+pub use crate::gui_ipc::spawn_ipc;
 use adw::prelude::*;
 use gtk4 as gtk;
 use libadwaita as adw;
 use serde_json::Value;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use tuya_desktop::ipc_client::DesktopIpcClient;
 
 /// Shared context passed into every live page builder.
-pub type VoidCallback = Rc<RefCell<Box<dyn Fn()>>>;
-pub type TabCallback = Rc<RefCell<Box<dyn Fn(&str)>>>;
-pub type ToggleCallback = Rc<RefCell<Box<dyn Fn(bool)>>>;
+pub type VoidCallback = Rc<dyn Fn()>;
+pub type TabCallback = Rc<dyn Fn(&str)>;
+pub type ToggleCallback = Rc<dyn Fn(bool)>;
 
 #[derive(Clone)]
 pub struct UiCtx {
-    pub client: DesktopIpcClient,
-    pub snapshot: Value,
+    pub client: IpcWorker,
+    pub snapshot: Rc<Value>,
+    pub latest: Rc<RefCell<Rc<Value>>>,
+    pub generation: u64,
+    pub current_generation: Rc<Cell<u64>>,
     pub home_id: String,
     pub status_label: gtk::Label,
     pub refresh: VoidCallback,
@@ -30,16 +34,24 @@ pub struct UiCtx {
 
 impl UiCtx {
     pub fn notify(&self, msg: &str) {
-        self.status_label.set_text(msg);
-        self.status_label.set_tooltip_text(Some(msg));
+        if self.is_current() {
+            self.status_label.set_text(msg);
+            self.status_label.set_tooltip_text(Some(msg));
+        }
     }
 
     pub fn reload(&self) {
-        (self.refresh.borrow())();
+        if self.is_current() {
+            (self.refresh)();
+        }
     }
 
     pub fn go_tab(&self, name: &str) {
-        (self.switch_tab.borrow())(name);
+        (self.switch_tab)(name);
+    }
+
+    pub fn is_current(&self) -> bool {
+        self.generation == self.current_generation.get()
     }
 
     pub fn has_feature(&self, name: &str) -> bool {
@@ -49,13 +61,16 @@ impl UiCtx {
             .is_some_and(|arr| arr.iter().any(|v| v.as_str() == Some(name)))
     }
 
-    pub fn arr(&self, key: &str) -> Vec<Value> {
-        self.snapshot
-            .get(key)
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default()
+    pub fn arr(&self, key: &str) -> &[Value] {
+        array(&self.snapshot, key)
     }
+}
+
+pub fn array<'a>(snapshot: &'a Value, key: &str) -> &'a [Value] {
+    snapshot
+        .get(key)
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
 }
 
 pub fn page_container() -> (gtk::ScrolledWindow, gtk::Box) {
@@ -152,6 +167,9 @@ pub fn field_entry(placeholder: &str) -> gtk::Entry {
 }
 
 pub fn show_message_dialog(parent: &impl IsA<gtk::Widget>, title: &str, body: &str) {
+    if parent.root().is_none() {
+        return;
+    }
     let dialog = adw::AlertDialog::builder()
         .heading(title)
         .body(body)
@@ -195,47 +213,4 @@ pub fn confirm_dialog<F>(
         }
     });
     dialog.present(Some(parent));
-}
-
-/// Run an IPC call on a background OS thread so the GTK main thread never stalls.
-#[allow(clippy::too_many_arguments)]
-pub fn spawn_ipc<F>(
-    client: DesktopIpcClient,
-    op: &'static str,
-    home: Option<String>,
-    channel: Option<String>,
-    group: Option<String>,
-    value: Option<bool>,
-    expected_revision: Option<u64>,
-    payload: Option<Value>,
-    on_done: F,
-) where
-    F: FnOnce(Result<Value, String>) + 'static,
-{
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let res = client.call(
-            op,
-            home.as_deref(),
-            channel.as_deref(),
-            group.as_deref(),
-            value,
-            expected_revision,
-            payload,
-        );
-        let _ = tx.send(res);
-    });
-    let cb = RefCell::new(Some(on_done));
-    adw::glib::timeout_add_local(std::time::Duration::from_millis(20), move || {
-        match rx.try_recv() {
-            Ok(res) => {
-                if let Some(f) = cb.borrow_mut().take() {
-                    f(res);
-                }
-                adw::glib::ControlFlow::Break
-            }
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => adw::glib::ControlFlow::Break,
-            Err(std::sync::mpsc::TryRecvError::Empty) => adw::glib::ControlFlow::Continue,
-        }
-    });
 }

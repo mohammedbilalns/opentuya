@@ -1,13 +1,13 @@
 //! Theme, high-contrast, and persisted preference wiring for the GTK shell.
 
-use crate::gui_helpers::{ToggleCallback, VoidCallback};
+use crate::gui_helpers::{ToggleCallback, VoidCallback, spawn_ipc};
+use crate::gui_ipc::IpcWorker;
 use adw::prelude::*;
 use gtk4 as gtk;
 use libadwaita as adw;
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::rc::Rc;
-use tuya_desktop::ipc_client::DesktopIpcClient;
 
 const HIGH_CONTRAST_CSS: &str = "
 .high-contrast-root button, .high-contrast-root row {
@@ -29,7 +29,7 @@ pub fn install_high_contrast_css() {
 }
 
 pub struct ThemeWiring {
-    pub client: DesktopIpcClient,
+    pub client: IpcWorker,
     pub selected_home: Rc<RefCell<Option<String>>>,
     pub theme_dark: Rc<RefCell<bool>>,
     pub high_contrast: Rc<RefCell<bool>>,
@@ -37,6 +37,7 @@ pub struct ThemeWiring {
     pub refresh: VoidCallback,
     pub theme_btn: gtk::ToggleButton,
     pub window: adw::ApplicationWindow,
+    pub status_label: gtk::Label,
 }
 
 pub fn wire_theme_controls(wiring: ThemeWiring) -> (ToggleCallback, ToggleCallback) {
@@ -49,18 +50,21 @@ pub fn wire_theme_controls(wiring: ThemeWiring) -> (ToggleCallback, ToggleCallba
         refresh,
         theme_btn,
         window,
+        status_label,
     } = wiring;
-    let apply_theme_slot: ToggleCallback = Rc::new(RefCell::new(Box::new(|_| {})));
-    let apply_contrast_slot: ToggleCallback = Rc::new(RefCell::new(Box::new(|_| {})));
-
-    {
+    let apply_theme_slot: ToggleCallback = {
         let client_t = client.clone();
         let home_t = Rc::clone(&selected_home);
         let dark_t = Rc::clone(&theme_dark);
         let contrast_t = Rc::clone(&high_contrast);
         let guard_t = Rc::clone(&updating_theme);
-        let btn_t = theme_btn.clone();
-        *apply_theme_slot.borrow_mut() = Box::new(move |dark: bool| {
+        let btn_t = theme_btn.downgrade();
+        let refresh = Rc::clone(&refresh);
+        let status_label = status_label.downgrade();
+        Rc::new(move |dark: bool| {
+            let Some(btn_t) = btn_t.upgrade() else {
+                return;
+            };
             *dark_t.borrow_mut() = dark;
             *guard_t.borrow_mut() = true;
             btn_t.set_active(dark);
@@ -85,17 +89,26 @@ pub fn wire_theme_controls(wiring: ThemeWiring) -> (ToggleCallback, ToggleCallba
                 "high_contrast": *contrast_t.borrow(),
                 "last_home_id": *home_t.borrow(),
             });
-            save_prefs(client_t.clone(), payload);
-        });
-    }
+            save_prefs(
+                client_t.clone(),
+                payload,
+                Rc::clone(&refresh),
+                status_label.clone(),
+            );
+        })
+    };
 
-    {
+    let apply_contrast_slot: ToggleCallback = {
         let client_t = client.clone();
         let home_t = Rc::clone(&selected_home);
         let dark_t = Rc::clone(&theme_dark);
         let contrast_t = Rc::clone(&high_contrast);
-        let win_t = window;
-        *apply_contrast_slot.borrow_mut() = Box::new(move |on: bool| {
+        let win_t = window.downgrade();
+        let status_label = status_label.downgrade();
+        Rc::new(move |on: bool| {
+            let Some(win_t) = win_t.upgrade() else {
+                return;
+            };
             *contrast_t.borrow_mut() = on;
             if on {
                 win_t.add_css_class("high-contrast-root");
@@ -107,19 +120,22 @@ pub fn wire_theme_controls(wiring: ThemeWiring) -> (ToggleCallback, ToggleCallba
                 "high_contrast": on,
                 "last_home_id": *home_t.borrow(),
             });
-            save_prefs(client_t.clone(), payload);
-        });
-    }
+            save_prefs(
+                client_t.clone(),
+                payload,
+                Rc::clone(&refresh),
+                status_label.clone(),
+            );
+        })
+    };
 
     let apply_t = Rc::clone(&apply_theme_slot);
     let guard_t = Rc::clone(&updating_theme);
-    let refresh_t = refresh;
     theme_btn.connect_toggled(move |btn| {
         if *guard_t.borrow() {
             return;
         }
-        (apply_t.borrow())(btn.is_active());
-        (refresh_t.borrow())();
+        apply_t(btn.is_active());
     });
 
     (apply_theme_slot, apply_contrast_slot)
@@ -166,8 +182,29 @@ pub fn load_theme_prefs(
     }
 }
 
-fn save_prefs(client: DesktopIpcClient, payload: Value) {
-    std::thread::spawn(move || {
-        let _ = client.call("prefs.save", None, None, None, None, None, Some(payload));
-    });
+fn save_prefs(
+    client: IpcWorker,
+    payload: Value,
+    refresh: VoidCallback,
+    status_label: gtk::glib::WeakRef<gtk::Label>,
+) {
+    spawn_ipc(
+        client,
+        "prefs.save",
+        None,
+        None,
+        None,
+        None,
+        None,
+        Some(payload),
+        move |result| match result {
+            Ok(_) => refresh(),
+            Err(error) => {
+                if let Some(label) = status_label.upgrade() {
+                    label.set_text("Preferences could not be saved");
+                    label.set_tooltip_text(Some(&error));
+                }
+            }
+        },
+    );
 }

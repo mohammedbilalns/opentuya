@@ -1,6 +1,6 @@
 # SQLite design and migration guide
 
-[Plan](plan.md) · [Architecture](archtecture.md) · [Implementation checklist](todo.md)
+[Plan](plan.md) · [Architecture](architecture.md) · [Implementation checklist](../todo.md)
 
 The daemon is the sole database writer. Clients communicate through IPC or the authenticated web API. The database holds household configuration and the last **observed** device state. It cannot guarantee the present physical state of a disconnected device.
 
@@ -202,7 +202,7 @@ Show a missing observation as unknown. Reuse the same policy for list, detail, g
 
 Store keys and provider tokens in the OS credential store. SQLite holds opaque references. If credential creation succeeds but enrollment fails, delete the newly created orphan. Rotating a key should write the replacement first, commit its reference, then retire the old key. Never log the imported file contents.
 
-On startup, mark interrupted pending requests unknown and request fresh states. Do not issue delayed writes. Retain command results for a documented retry window, initially 24 hours. Keep redacted audit records for 30 days by default. Deleting a channel cascades its command rows, so preserve historical outcome summaries separately in `audit_events`.
+Before opening SQLite, the daemon takes an exclusive advisory lock on a private `<database>.lock` file and holds it until the worker exits. The file can remain after shutdown. A second daemon using the same database path fails before migration or recovery. Startup and restore mark interrupted requests unknown. The next read-only status refresh reconciles the observations without repeating a physical write. The maintenance task runs once per minute and removes up to 512 expired rows per table per pass, plus dependent targets. Keep completed commands and request results for at least 24 hours, and audit history for 30 days. Pending requests never age out. Clients must use fresh request IDs for new actions, including after restarting the desktop.
 
 ## 5. Later migrations
 
@@ -214,6 +214,11 @@ Add these tables only when the corresponding feature is implemented. The baselin
 | 3 · Cloud | `account_capabilities`, `upstream_members`, `sync_cursors` | Scope each record to an authorized account and upstream resource. Never grant local rights during sync |
 | 4 · Automation | `automations`, `triggers`, `conditions`, `actions`, `runs` | Composite home references, creator ID, explicit target values, unique run per home, automation and occurrence |
 | 5 · Optional history | `meter_samples`, `daily_totals` | Record units and source timestamps. Downsample only meters that report actual measurements |
+| 6 · [Command requests](../crates/storage/migrations/006_command_requests.sql) | `command_requests`, `command_request_targets` | Scope the request by home, actor and request ID. Store its normalized payload, immutable target order and per-channel outcomes. Index expiry timestamps. |
+
+A reservation transaction creates the parent, targets and pending command rows before dispatch. Each physical device then commits its observations, command statuses, audit entries and target results atomically. The last completed target seals the parent. Retrying a completed group reads the original outcomes even after edits to group membership. Removing a channel cascades its `commands` rows, while historical target results survive until their parent expires.
+
+Version 5 stored individual command records and index-based group child IDs. Migration 006 preserves these rows. An identical legacy single-channel request can reuse its stored status where the payload matches. The original group payload cannot be reconstructed reliably from older child IDs. Reconcile pre-upgrade groups through a status refresh before issuing a new action.
 
 ## 6. Upgrade and restore procedure
 

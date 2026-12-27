@@ -1,4 +1,4 @@
-//! Smart Life-style switch card tile used by the Home grid.
+//! Switch card widgets and their confirmed and pending display state.
 
 use crate::gui_format::parse_observation_summary;
 use crate::gui_helpers::{UiCtx, b, s, show_message_dialog, spawn_ipc};
@@ -7,46 +7,80 @@ use gtk4 as gtk;
 use libadwaita as adw;
 use serde_json::Value;
 use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
-fn apply_tile_visuals(
-    icon: &gtk::Image,
-    toggle: &gtk::Switch,
-    sub_lbl: &gtk::Label,
-    ch_name: &str,
-    room: &str,
-    obs: Option<bool>,
-    obs_txt: &str,
-) {
-    let is_on = obs == Some(true);
-    icon.set_icon_name(Some(if is_on {
-        "display-brightness-symbolic"
-    } else {
-        "media-playback-stop-symbolic"
-    }));
-    if is_on {
-        icon.remove_css_class("dim-label");
-        icon.add_css_class("accent");
-    } else {
-        icon.remove_css_class("accent");
-        icon.add_css_class("dim-label");
-    }
-    sub_lbl.set_text(&format!("{room} · {obs_txt}"));
-    toggle.update_property(&[gtk::accessible::Property::Label(&format!(
-        "{ch_name} ({room}) — {obs_txt}"
-    ))]);
+#[derive(PartialEq, Eq)]
+struct Observation {
+    value: Option<bool>,
+    summary: String,
+    revision: Option<u64>,
 }
 
-pub fn build_switch_tile(ctx: &UiCtx, ch: &Value) -> gtk::Box {
-    let ch_id = s(ch, "id");
-    let ch_name = s(ch, "name");
-    let room = ch
-        .get("room_name")
-        .and_then(Value::as_str)
-        .unwrap_or("Unassigned");
-    let (obs, obs_txt) = parse_observation_summary(ch.get("value_json").and_then(Value::as_str));
-    let fav = b(ch, "favourite");
+impl Observation {
+    fn from_channel(channel: &Value) -> Self {
+        let (value, summary) =
+            parse_observation_summary(channel.get("value_json").and_then(Value::as_str));
+        Self {
+            value,
+            summary,
+            revision: channel["revision"].as_u64(),
+        }
+    }
+}
 
+pub struct SwitchTile {
+    toggle: gtk::glib::WeakRef<gtk::Switch>,
+    icon: gtk::Image,
+    subtitle: gtk::Label,
+    name: String,
+    room: String,
+    observed: RefCell<Observation>,
+    pending: Cell<bool>,
+    updating: Cell<bool>,
+}
+
+impl SwitchTile {
+    pub fn update(&self, channel: &Value) {
+        let next = Observation::from_channel(channel);
+        let mut current = self.observed.borrow_mut();
+        let visual_change = next.value != current.value || next.summary != current.summary;
+        *current = next;
+        drop(current);
+        if visual_change && !self.pending.get() {
+            self.render();
+        }
+    }
+
+    fn render(&self) {
+        let Some(toggle) = self.toggle.upgrade() else {
+            return;
+        };
+        let observed = self.observed.borrow();
+        let on = observed.value == Some(true);
+        self.updating.set(true);
+        toggle.set_active(on);
+        toggle.set_state(on);
+        self.updating.set(false);
+        self.icon.set_icon_name(Some(if on {
+            "display-brightness-symbolic"
+        } else {
+            "media-playback-stop-symbolic"
+        }));
+        self.icon
+            .set_css_classes(if on { &["accent"] } else { &["dim-label"] });
+        self.subtitle
+            .set_text(&format!("{} · {}", self.room, observed.summary));
+        toggle.update_property(&[gtk::accessible::Property::Label(&format!(
+            "{} ({}) — {}",
+            self.name, self.room, observed.summary
+        ))]);
+    }
+}
+
+pub fn build_switch_tile(ctx: &UiCtx, channel: &Value) -> (gtk::Box, Weak<SwitchTile>) {
+    let id = s(channel, "id");
+    let name = s(channel, "name");
+    let room = channel["room_name"].as_str().unwrap_or("Unassigned");
     let card = gtk::Box::new(gtk::Orientation::Vertical, 10);
     card.add_css_class("card");
     card.set_margin_top(2);
@@ -59,159 +93,155 @@ pub fn build_switch_tile(ctx: &UiCtx, ch: &Value) -> gtk::Box {
     inner.set_margin_end(14);
 
     let top = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let icon = gtk::Image::from_icon_name(if obs == Some(true) {
-        "display-brightness-symbolic"
-    } else {
-        "media-playback-stop-symbolic"
-    });
-    if obs == Some(true) {
-        icon.add_css_class("accent");
-    } else {
-        icon.add_css_class("dim-label");
-    }
+    let icon = gtk::Image::new();
     let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     spacer.set_hexpand(true);
+    let favourite = build_favourite(ctx, &id, b(channel, "favourite"));
 
-    let fav_btn = gtk::ToggleButton::new();
-    fav_btn.set_icon_name(if fav {
+    let toggle = gtk::Switch::new();
+    toggle.set_valign(gtk::Align::Center);
+    let title = gtk::Label::new(Some(&name));
+    title.set_xalign(0.0);
+    title.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    title.add_css_class("heading");
+    let subtitle = gtk::Label::new(None);
+    subtitle.set_xalign(0.0);
+    subtitle.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    subtitle.add_css_class("dim-label");
+
+    top.append(&icon);
+    top.append(&spacer);
+    top.append(&favourite);
+    top.append(&toggle);
+    inner.append(&top);
+    inner.append(&title);
+    inner.append(&subtitle);
+    card.append(&inner);
+
+    let state = Rc::new(SwitchTile {
+        toggle: toggle.downgrade(),
+        icon,
+        subtitle,
+        name,
+        room: room.to_owned(),
+        observed: RefCell::new(Observation::from_channel(channel)),
+        pending: Cell::new(false),
+        updating: Cell::new(false),
+    });
+    state.render();
+    let for_updates = Rc::downgrade(&state);
+    let ctx = ctx.clone();
+    toggle.connect_state_set(move |_, desired| {
+        if !state.updating.get() && !state.pending.get() && ctx.is_current() {
+            set_switch(&state, &ctx, &id, desired);
+        }
+        gtk::glib::Propagation::Stop
+    });
+    (card, for_updates)
+}
+
+fn build_favourite(ctx: &UiCtx, id: &str, favourite: bool) -> gtk::ToggleButton {
+    let button = gtk::ToggleButton::new();
+    button.set_icon_name(if favourite {
         "starred-symbolic"
     } else {
         "non-starred-symbolic"
     });
-    fav_btn.add_css_class("flat");
-    fav_btn.set_active(fav);
-    fav_btn.set_tooltip_text(Some("Star favourite"));
-    let ctx_f = ctx.clone();
-    let cid_f = ch_id.clone();
-    fav_btn.connect_toggled(move |btn| {
-        btn.set_sensitive(false);
-        let op = if btn.is_active() {
+    button.add_css_class("flat");
+    button.set_active(favourite);
+    button.set_tooltip_text(Some("Star favourite"));
+    let ctx = ctx.clone();
+    let id = id.to_owned();
+    let resetting = Rc::new(Cell::new(false));
+    button.connect_toggled(move |button| {
+        if resetting.get() || !ctx.is_current() {
+            return;
+        }
+        button.set_sensitive(false);
+        let op = if button.is_active() {
             "favourite.set"
         } else {
             "favourite.remove"
         };
-        let btn_done = btn.clone();
-        let ctx_done = ctx_f.clone();
+        let button = button.downgrade();
+        let resetting = Rc::clone(&resetting);
+        let ctx = ctx.clone();
         spawn_ipc(
-            ctx_f.client.clone(),
+            ctx.client.clone(),
             op,
-            Some(ctx_f.home_id.clone()),
-            Some(cid_f.clone()),
+            Some(ctx.home_id.clone()),
+            Some(id.clone()),
             None,
             None,
             None,
             None,
-            move |res| match res {
-                Ok(_) => ctx_done.reload(),
-                Err(err) => {
-                    btn_done.set_sensitive(true);
-                    show_message_dialog(&btn_done, "Favourite failed", &err);
-                    ctx_done.reload();
+            move |result| {
+                if let Some(button) = button.upgrade() {
+                    button.set_sensitive(true);
+                    if let Err(error) = result {
+                        resetting.set(true);
+                        button.set_active(favourite);
+                        resetting.set(false);
+                        show_message_dialog(&button, "Favourite failed", &error);
+                    }
                 }
+                ctx.reload();
             },
         );
     });
+    button
+}
 
-    let toggle = gtk::Switch::new();
-    toggle.set_active(obs.unwrap_or(false));
-    toggle.set_valign(gtk::Align::Center);
-    toggle.update_property(&[gtk::accessible::Property::Label(&format!(
-        "{ch_name} ({room}) — {obs_txt}"
-    ))]);
-
-    top.append(&icon);
-    top.append(&spacer);
-    top.append(&fav_btn);
-    top.append(&toggle);
-
-    let title_lbl = gtk::Label::new(Some(&ch_name));
-    title_lbl.set_xalign(0.0);
-    title_lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    title_lbl.add_css_class("heading");
-
-    let sub_lbl = gtk::Label::new(Some(&format!("{room} · {obs_txt}")));
-    sub_lbl.set_xalign(0.0);
-    sub_lbl.set_ellipsize(gtk::pango::EllipsizeMode::End);
-    sub_lbl.add_css_class("dim-label");
-
-    let ctx_s = ctx.clone();
-    let cid_s = ch_id;
-    let icon_s = icon.clone();
-    let sub_s = sub_lbl.clone();
-    let name_s = ch_name;
-    let room_s = room.to_owned();
-    let last_state = Rc::new(RefCell::new((obs, obs_txt)));
-    let reverting = Rc::new(Cell::new(false));
-    toggle.connect_state_set(move |sw, desired| {
-        if reverting.get() {
-            return gtk::glib::Propagation::Stop;
-        }
-        sw.set_sensitive(false);
-        let word = if desired { "On" } else { "Off" };
-        sub_s.set_text(&format!("{room_s} · Switching {word}…"));
-        let sw_done = sw.clone();
-        let icon_done = icon_s.clone();
-        let sub_done = sub_s.clone();
-        let name_done = name_s.clone();
-        let room_done = room_s.clone();
-        let last_done = Rc::clone(&last_state);
-        let reverting_done = Rc::clone(&reverting);
-        let ctx_done = ctx_s.clone();
-        spawn_ipc(
-            ctx_s.client.clone(),
-            "channel.set",
-            Some(ctx_s.home_id.clone()),
-            Some(cid_s.clone()),
-            None,
-            Some(desired),
-            None,
-            None,
-            move |res| {
-                sw_done.set_sensitive(true);
-                match res {
-                    Ok(resp) => {
-                        let status = s(&resp, "status");
-                        let msg = s(&resp, "message");
-                        ctx_done.notify(&format!("{status}: {msg}"));
-                        if status == "confirmed" {
-                            *last_done.borrow_mut() = (Some(desired), word.to_owned());
-                            sw_done.set_state(desired);
-                            apply_tile_visuals(
-                                &icon_done,
-                                &sw_done,
-                                &sub_done,
-                                &name_done,
-                                &room_done,
-                                Some(desired),
-                                word,
-                            );
-                        } else {
-                            ctx_done.reload();
+fn set_switch(state: &Rc<SwitchTile>, ctx: &UiCtx, id: &str, desired: bool) {
+    let Some(toggle) = state.toggle.upgrade() else {
+        return;
+    };
+    state.pending.set(true);
+    toggle.set_sensitive(false);
+    let word = if desired { "On" } else { "Off" };
+    state
+        .subtitle
+        .set_text(&format!("{} · Switching {word}…", state.room));
+    let revision = state.observed.borrow().revision;
+    let state = Rc::downgrade(state);
+    let ctx = ctx.clone();
+    spawn_ipc(
+        ctx.client.clone(),
+        "channel.set",
+        Some(ctx.home_id.clone()),
+        Some(id.to_owned()),
+        None,
+        Some(desired),
+        None,
+        None,
+        move |result| {
+            if ctx.is_current() {
+                if let Some(state) = state.upgrade() {
+                    state.pending.set(false);
+                    if let Some(toggle) = state.toggle.upgrade() {
+                        toggle.set_sensitive(true);
+                        match &result {
+                            Ok(response) => {
+                                let status = s(response, "status");
+                                ctx.notify(&format!("{status}: {}", s(response, "message")));
+                                let mut observed = state.observed.borrow_mut();
+                                if status == "confirmed" && observed.revision == revision {
+                                    observed.value = Some(desired);
+                                    observed.summary = word.to_owned();
+                                }
+                            }
+                            Err(error) => {
+                                ctx.notify(error);
+                                show_message_dialog(&toggle, "Switch failed", error);
+                            }
                         }
-                    }
-                    Err(err) => {
-                        let (prev_obs, prev_txt) = last_done.borrow().clone();
-                        let prev_active = prev_obs.unwrap_or(false);
-                        reverting_done.set(true);
-                        sw_done.set_active(prev_active);
-                        sw_done.set_state(prev_active);
-                        reverting_done.set(false);
-                        apply_tile_visuals(
-                            &icon_done, &sw_done, &sub_done, &name_done, &room_done, prev_obs,
-                            &prev_txt,
-                        );
-                        ctx_done.notify(&err);
-                        show_message_dialog(&sw_done, "Switch failed", &err);
+                        state.render();
                     }
                 }
-            },
-        );
-        gtk::glib::Propagation::Stop
-    });
-
-    inner.append(&top);
-    inner.append(&title_lbl);
-    inner.append(&sub_lbl);
-    card.append(&inner);
-    card
+                if result.is_ok() {
+                    ctx.reload();
+                }
+            }
+        },
+    );
 }

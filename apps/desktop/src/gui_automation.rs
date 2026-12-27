@@ -106,9 +106,9 @@ fn build_creator_expander(ctx: &UiCtx) -> adw::PreferencesGroup {
     trigger_row.add_suffix(&spec_entry);
     expander.add_row(&trigger_row);
 
-    let switches: Vec<Value> = ctx
+    let switches: Vec<&Value> = ctx
         .arr("channels")
-        .into_iter()
+        .iter()
         .filter(|c| s(c, "kind") == "switch")
         .collect();
     if switches.is_empty() {
@@ -223,7 +223,7 @@ fn build_saved_group(ctx: &UiCtx) -> adw::PreferencesGroup {
         ));
         return group;
     }
-    for auto in &autos {
+    for auto in autos {
         group.add(&build_saved_row(ctx, auto));
     }
     group

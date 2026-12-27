@@ -1,11 +1,22 @@
 mod backend;
+mod backend_cloud;
 mod backend_discovery;
+mod backend_discovery_scan;
+mod backend_events;
+#[cfg(test)]
+mod backend_events_tests;
 mod backend_group;
 mod backend_probe;
+mod backend_resources;
+mod backend_routes;
 mod backend_status;
 #[cfg(test)]
 mod backend_tests;
 mod backend_write;
+mod command_dispatch;
+mod command_request;
+#[cfg(test)]
+mod command_tests;
 mod dp_observe;
 mod dp_write;
 mod lan;
@@ -14,9 +25,13 @@ mod lan_confirm;
 #[cfg(test)]
 mod lan_group_tests;
 mod lan_session;
+mod lan_slot;
 mod lan_write;
+mod maintenance;
+mod metrics;
 mod ops_core;
 mod ops_extra;
+mod snapshot_cache;
 
 use backend::{RealDaemon, compiled_features};
 use std::env;
@@ -50,10 +65,15 @@ fn generate_instance_id() -> String {
 }
 
 async fn serve_real(socket_path: PathBuf, db_path: Option<PathBuf>) -> Result<(), String> {
-    let daemon = match db_path {
-        Some(path) => RealDaemon::open_at(&path, Arc::new(OsSecretStore))?,
-        None => RealDaemon::open_xdg()?,
-    };
+    // The packaged systemd service stops the daemon with SIGTERM.
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        .map_err(|err| format!("SIGTERM handler setup failed: {err}"))?;
+    let daemon = tokio::task::spawn_blocking(move || match db_path {
+        Some(path) => RealDaemon::open_at(&path, Arc::new(OsSecretStore)),
+        None => RealDaemon::open_xdg(),
+    })
+    .await
+    .map_err(|err| format!("daemon startup failed: {err}"))??;
     let uid = current_uid().map_err(|e| format!("failed to determine process UID: {e}"))?;
     let listener = bind_private_socket(&socket_path)
         .map_err(|e| format!("failed to bind socket {}: {e}", socket_path.display()))?;
@@ -66,17 +86,33 @@ async fn serve_real(socket_path: PathBuf, db_path: Option<PathBuf>) -> Result<()
         feature_summary()
     );
 
-    let server_task = tokio::spawn(serve_handler_listener(
+    let maintenance_task = tokio::spawn(maintenance::run(daemon.clone(), shutdown_rx.clone()));
+    let mut server = tokio::spawn(serve_handler_listener(
         listener,
-        Arc::new(daemon),
+        Arc::new(daemon.clone()),
         uid,
         shutdown_rx,
     ));
-    let _ = tokio::signal::ctrl_c().await;
+    let finished = tokio::select! {
+        result = &mut server => Some(result),
+        _ = tokio::signal::ctrl_c() => None,
+        _ = terminate.recv() => None,
+    };
     let _ = shutdown_tx.send(true);
-    let _ = server_task.await;
+    let outcome = match finished {
+        Some(result) => result,
+        None => server.await,
+    };
     let _ = std::fs::remove_file(&socket_path);
-    Ok(())
+    maintenance_task
+        .await
+        .map_err(|err| format!("maintenance failed: {err}"))?;
+    tokio::task::spawn_blocking(move || drop(daemon))
+        .await
+        .map_err(|err| format!("worker shutdown failed: {err}"))?;
+    outcome
+        .map_err(|err| format!("IPC server failed: {err}"))?
+        .map_err(|err| format!("IPC listener failed: {err}"))
 }
 
 async fn serve_fixtures(socket_path: PathBuf) -> Result<(), String> {

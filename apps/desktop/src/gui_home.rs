@@ -5,19 +5,26 @@ use crate::gui_helpers::{
     UiCtx, action_btn, b, page_container, plain_row, s, section_group, show_message_dialog,
     spawn_ipc,
 };
-use crate::gui_switch_tile::build_switch_tile;
+use crate::gui_switch_grid::{SwitchGrid, build_switch_grid};
+use crate::gui_switch_tile::SwitchTile;
 use adw::prelude::*;
 use gtk4 as gtk;
 use libadwaita as adw;
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::HashMap;
+use std::rc::Weak;
 
-pub fn build_home_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
-    let (scroller, vbox) = page_container();
+pub struct HomePage {
+    pub widget: gtk::ScrolledWindow,
+    pub switches: HashMap<String, Weak<SwitchTile>>,
+}
 
-    let switches: Vec<Value> = ctx
+pub fn build_home_page(ctx: &UiCtx) -> HomePage {
+    let (widget, vbox) = page_container();
+
+    let switches: Vec<&Value> = ctx
         .arr("channels")
-        .into_iter()
+        .iter()
         .filter(|c| s(c, "kind") == "switch" && b(c, "lan_verified"))
         .collect();
 
@@ -56,64 +63,24 @@ pub fn build_home_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
             .child(&cta)
             .build();
         vbox.append(&status);
-        return scroller;
+        return HomePage {
+            widget,
+            switches: HashMap::new(),
+        };
     }
 
-    // Room filter pills.
-    let filter_bar = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let mut filters: Vec<(String, String)> = vec![
-        ("all".to_owned(), "All".to_owned()),
-        ("fav".to_owned(), "Favourites".to_owned()),
-    ];
-    let mut seen_rooms = HashSet::new();
-    for room in ctx.arr("rooms") {
-        let rid = s(&room, "id");
-        if seen_rooms.insert(rid.clone()) {
-            filters.push((format!("room:{rid}"), s(&room, "name")));
-        }
-    }
-    if switches
-        .iter()
-        .any(|c| c.get("room_id").is_none_or(Value::is_null))
-    {
-        filters.push(("unassigned".to_owned(), "Unassigned".to_owned()));
-    }
-    let mut active_filter = ctx.room_filter.borrow().clone();
-    if !filters.iter().any(|(key, _)| key == &active_filter) {
-        active_filter = "all".to_owned();
-        *ctx.room_filter.borrow_mut() = active_filter.clone();
-    }
-    let mut anchor_chip: Option<gtk::ToggleButton> = None;
-    for (key, label) in &filters {
-        let chip = gtk::ToggleButton::with_label(label);
-        chip.add_css_class("pill");
-        if let Some(anchor) = &anchor_chip {
-            chip.set_group(Some(anchor));
-        } else {
-            anchor_chip = Some(chip.clone());
-        }
-        chip.set_active(active_filter == *key);
-        let ctx_c = ctx.clone();
-        let k = key.clone();
-        chip.connect_toggled(move |btn| {
-            if btn.is_active() && *ctx_c.room_filter.borrow() != k {
-                *ctx_c.room_filter.borrow_mut() = k.clone();
-                ctx_c.reload();
-            }
-        });
-        filter_bar.append(&chip);
-    }
-    let chip_scroll = gtk::ScrolledWindow::builder()
-        .hscrollbar_policy(gtk::PolicyType::Automatic)
-        .vscrollbar_policy(gtk::PolicyType::Never)
-        .child(&filter_bar)
-        .build();
-    vbox.append(&chip_scroll);
+    let SwitchGrid {
+        filters,
+        flow,
+        empty,
+        tiles,
+    } = build_switch_grid(ctx, switches);
+    vbox.append(&filters);
 
     // Quick Scenes strip (Tap-to-Run).
-    let scenes: Vec<Value> = ctx
+    let scenes: Vec<&Value> = ctx
         .arr("automations")
-        .into_iter()
+        .iter()
         .filter(|a| s(a, "kind") == "scene" && b(a, "enabled") && !b(a, "paused"))
         .collect();
     if !scenes.is_empty() {
@@ -157,45 +124,14 @@ pub fn build_home_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
         vbox.append(&scene_scroll);
     }
 
-    // Filtered switch tile grid.
-    let visible: Vec<&Value> = switches
-        .iter()
-        .filter(|c| match active_filter.as_str() {
-            "fav" => b(c, "favourite"),
-            "unassigned" => c.get("room_id").is_none_or(Value::is_null),
-            other if other.starts_with("room:") => {
-                c.get("room_id").and_then(Value::as_str) == Some(&other[5..])
-            }
-            _ => true,
-        })
-        .collect();
-
-    if visible.is_empty() {
-        let group = section_group("Switches", None);
-        group.add(&plain_row(
-            "No switches in this view",
-            Some("Star a switch to see it in Favourites, or assign rooms in Settings."),
-        ));
-        vbox.append(&group);
-    } else {
-        let flow = gtk::FlowBox::new();
-        flow.set_selection_mode(gtk::SelectionMode::None);
-        flow.set_homogeneous(true);
-        flow.set_column_spacing(12);
-        flow.set_row_spacing(12);
-        flow.set_min_children_per_line(1);
-        flow.set_max_children_per_line(3);
-        for ch in visible {
-            flow.insert(&build_switch_tile(ctx, ch), -1);
-        }
-        vbox.append(&flow);
-    }
+    vbox.append(&flow);
+    vbox.append(&empty);
 
     // Quick groups.
     let groups = ctx.arr("groups");
     if !groups.is_empty() {
         let grp_section = section_group("Groups", None);
-        for grp in &groups {
+        for grp in groups {
             let gid = s(grp, "id");
             let count = grp
                 .get("channel_ids")
@@ -245,5 +181,8 @@ pub fn build_home_page(ctx: &UiCtx) -> gtk::ScrolledWindow {
         vbox.append(&grp_section);
     }
 
-    scroller
+    HomePage {
+        widget,
+        switches: tiles,
+    }
 }

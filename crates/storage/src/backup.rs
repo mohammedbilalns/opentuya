@@ -104,6 +104,9 @@ pub fn restore_database(
             "UPDATE commands SET status = 'unknown', finished_ms = ?1 WHERE status = 'pending';",
             params![now_ms],
         )?;
+        if schema_version >= 6 {
+            crate::command_requests::recover_interrupted(&conn, now_ms)?;
+        }
         Ok(RestoreSummary {
             schema_version,
             sessions_revoked,

@@ -99,6 +99,14 @@ pub fn get_command(
 
 /// Persist a `pending` command row before dispatching to any device transport.
 pub fn insert_pending_command(conn: &Connection, cmd: &StoredCommand) -> Result<(), StorageError> {
+    insert_pending_command_in_group(conn, cmd, None)
+}
+
+pub(crate) fn insert_pending_command_in_group(
+    conn: &Connection,
+    cmd: &StoredCommand,
+    group_request_id: Option<&str>,
+) -> Result<(), StorageError> {
     let expected_rev = cmd
         .expected_revision
         .map(|v| i64::try_from(v).unwrap_or(i64::MAX));
@@ -106,8 +114,8 @@ pub fn insert_pending_command(conn: &Connection, cmd: &StoredCommand) -> Result<
     conn.execute(
         "INSERT INTO commands (
             home_id, actor_id, request_id, channel_id, expected_revision,
-            desired_json, status, created_ms
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'pending', ?7);",
+            desired_json, status, created_ms, group_request_id
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'pending', ?7, ?8);",
         params![
             cmd.home_id,
             cmd.actor_id,
@@ -116,6 +124,7 @@ pub fn insert_pending_command(conn: &Connection, cmd: &StoredCommand) -> Result<
             expected_rev,
             cmd.desired_json,
             created,
+            group_request_id,
         ],
     )?;
     Ok(())
@@ -201,6 +210,7 @@ pub fn mark_interrupted_pending_unknown(
             finished_ms: Some(now_ms),
         });
     }
+    crate::command_requests::recover_interrupted(&tx, now)?;
     tx.commit()?;
     Ok(interrupted)
 }

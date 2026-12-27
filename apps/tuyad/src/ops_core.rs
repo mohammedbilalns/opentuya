@@ -29,17 +29,29 @@ fn parse_home(req: &IpcRequest, fallback: &str) -> Result<HomeId, (ErrorCode, St
 }
 
 pub fn ui_snapshot(core: &DaemonCore, req: &IpcRequest) -> Value {
-    let now = now_ms();
     let homes = query_homes(core);
     let selected = select_home_from(&core.default_home_id, req, &homes);
+    if !homes.iter().any(|h| h["id"] == selected) {
+        return error_frame(Some(&req.id), ErrorCode::Forbidden, "home not available");
+    }
+    ok_frame(&req.id, build_snapshot(core, &selected, homes))
+}
 
-    let rooms = query_rooms(core, &selected);
-    let devices = query_devices(core, &selected);
-    let channels = query_channels(core, &selected, &core.owner_id);
-    let groups = query_groups(core, &selected);
-    let members = query_members(core, &selected);
-    let automations = query_automations(core, &selected);
-    let audit = query_audit(core, &selected);
+pub(crate) fn snapshot_data(core: &DaemonCore, selected: &str) -> Value {
+    build_snapshot(core, selected, query_homes(core))
+}
+
+fn build_snapshot(core: &DaemonCore, selected: &str, homes: Vec<Value>) -> Value {
+    let now = now_ms();
+    let (instance_id, cursor) = core.events.revision(selected);
+
+    let rooms = query_rooms(core, selected);
+    let devices = query_devices(core, selected);
+    let channels = query_channels(core, selected, &core.owner_id);
+    let groups = query_groups(core, selected);
+    let members = query_members(core, selected);
+    let automations = query_automations(core, selected);
+    let audit = query_audit(core, selected);
     let prefs = UserId::new(core.owner_id.clone())
         .ok()
         .and_then(|uid| get_user_preferences(&core.conn, &uid).ok().flatten())
@@ -59,11 +71,11 @@ pub fn ui_snapshot(core: &DaemonCore, req: &IpcRequest) -> Value {
         .map(|a| json!({ "id": a.id, "provider": a.provider, "region": a.region, "label": a.label, "status": "unavailable" }))
         .collect();
 
-    ok_frame(
-        &req.id,
-        json!({
+    json!({
             "owner_id": core.owner_id,
             "selected_home_id": selected,
+            "instance_id": instance_id,
+            "cursor": cursor,
             "db_path": core.db_path,
             "features": compiled_features(),
             "global_automation_stop": core.automation_engine.is_global_stopped(),
@@ -78,8 +90,7 @@ pub fn ui_snapshot(core: &DaemonCore, req: &IpcRequest) -> Value {
             "audit": audit,
             "preferences": prefs,
             "cloud_accounts": cloud_accounts,
-        }),
-    )
+    })
 }
 
 pub(crate) fn selected_home_id(core: &DaemonCore, req: &IpcRequest) -> String {
@@ -91,7 +102,6 @@ fn select_home_from(default_home_id: &str, req: &IpcRequest, homes: &[Value]) ->
         .as_deref()
         .or_else(|| str_field(req, "home_id"))
         .map(str::to_owned)
-        .filter(|id| homes.iter().any(|h| h["id"].as_str() == Some(id.as_str())))
         .or_else(|| {
             homes
                 .first()
@@ -627,13 +637,12 @@ pub fn profile_inspect(req: &IpcRequest) -> Value {
 }
 
 fn query_homes(core: &DaemonCore) -> Vec<Value> {
-    let Ok(mut stmt) = core
-        .conn
-        .prepare("SELECT id, name, timezone, owner_id FROM homes ORDER BY name, id;")
-    else {
+    let Ok(mut stmt) = core.conn.prepare(
+        "SELECT id, name, timezone, owner_id FROM homes WHERE owner_id = ?1 ORDER BY name, id;",
+    ) else {
         return Vec::new();
     };
-    stmt.query_map([], |r| Ok(json!({ "id": r.get::<_, String>(0)?, "name": r.get::<_, String>(1)?, "timezone": r.get::<_, String>(2)?, "owner_id": r.get::<_, String>(3)? })))
+    stmt.query_map([&core.owner_id], |r| Ok(json!({ "id": r.get::<_, String>(0)?, "name": r.get::<_, String>(1)?, "timezone": r.get::<_, String>(2)?, "owner_id": r.get::<_, String>(3)? })))
         .ok().map(|rows| rows.filter_map(Result::ok).collect()).unwrap_or_default()
 }
 
@@ -712,23 +721,36 @@ fn query_channels(core: &DaemonCore, home_id: &str, owner_id: &str) -> Vec<Value
 }
 
 fn query_groups(core: &DaemonCore, home_id: &str) -> Vec<Value> {
-    let Ok(mut stmt) = core
-        .conn
-        .prepare("SELECT id, name FROM channel_groups WHERE home_id = ?1 ORDER BY name, id;")
-    else {
+    let Ok(mut stmt) = core.conn.prepare(
+        "SELECT g.id, g.name, gc.channel_id FROM channel_groups g
+         LEFT JOIN group_channels gc ON gc.home_id = g.home_id AND gc.group_id = g.id
+         WHERE g.home_id = ?1 ORDER BY g.name, g.id, gc.channel_id;",
+    ) else {
         return Vec::new();
     };
-    let groups: Vec<(String, String)> = stmt
-        .query_map(params![home_id], |r| Ok((r.get(0)?, r.get(1)?)))
-        .ok()
-        .map(|rows| rows.filter_map(Result::ok).collect())
-        .unwrap_or_default();
-    groups.into_iter().map(|(id, name)| {
-        let mut s = core.conn.prepare("SELECT channel_id FROM group_channels WHERE home_id = ?1 AND group_id = ?2 ORDER BY channel_id;").ok();
-        let channels: Vec<String> = s.as_mut().and_then(|st| st.query_map(params![home_id, id], |r| r.get(0)).ok())
-            .map(|rows| rows.filter_map(Result::ok).collect()).unwrap_or_default();
-        json!({ "id": id, "name": name, "channel_ids": channels })
-    }).collect()
+    let Ok(rows) = stmt.query_map([home_id], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, Option<String>>(2)?,
+        ))
+    }) else {
+        return Vec::new();
+    };
+    let mut groups: Vec<Value> = Vec::new();
+    for (id, name, channel) in rows.flatten() {
+        if groups.last().is_none_or(|g| g["id"] != id) {
+            groups.push(json!({"id": id, "name": name, "channel_ids": []}));
+        }
+        if let Some(channel) = channel
+            && let Some(ids) = groups
+                .last_mut()
+                .and_then(|g| g["channel_ids"].as_array_mut())
+        {
+            ids.push(Value::String(channel));
+        }
+    }
+    groups
 }
 
 fn query_members(core: &DaemonCore, home_id: &str) -> Vec<Value> {

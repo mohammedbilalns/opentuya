@@ -2,7 +2,7 @@
 
 use crate::lan::{LanEndpoint, LanPool};
 use crate::lan_session::{CachedConn, IO_TIMEOUT, drop_cached, ensure_connected};
-use crate::lan_write::WriteOutcome;
+use crate::lan_write::{BatchWriteOutcome, WriteOutcome};
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -12,58 +12,77 @@ const WRITE_BUDGET: Duration = Duration::from_secs(11);
 ///
 /// Results preserve the input order. The frame is never replayed after a send
 /// error because Rustuya may already have queued it for transmission.
-pub async fn write_and_confirm_bools(
+pub(crate) async fn write_and_confirm_bools(
     pool: &LanPool,
     ep: LanEndpoint<'_>,
     targets: &[(u16, bool)],
-) -> Vec<WriteOutcome> {
-    write_batch_with_budget(pool, ep, targets, WRITE_BUDGET).await
+    deadline: Instant,
+) -> BatchWriteOutcome {
+    write_batch_before(
+        pool,
+        ep,
+        targets,
+        deadline.min(Instant::now() + WRITE_BUDGET),
+    )
+    .await
 }
 
-async fn write_batch_with_budget(
+async fn write_batch_before(
     pool: &LanPool,
     ep: LanEndpoint<'_>,
     targets: &[(u16, bool)],
-    budget: Duration,
-) -> Vec<WriteOutcome> {
+    deadline: Instant,
+) -> BatchWriteOutcome {
     if targets.is_empty() {
-        return Vec::new();
+        return BatchWriteOutcome::unresolved(0, WriteOutcome::Confirmed);
     }
-    let deadline = Instant::now() + budget;
+    if Instant::now() >= deadline {
+        return BatchWriteOutcome::unresolved(
+            targets.len(),
+            WriteOutcome::Unavailable {
+                reason: "LAN write timed out before it could be sent".to_owned(),
+            },
+        );
+    }
     let slot = pool.slot(ep.device_key).await;
     // Include queue wait time in the command budget so IPC never times out first.
-    let Ok(mut guard) = tokio::time::timeout_at(deadline, slot.lock()).await else {
-        return targets
-            .iter()
-            .map(|_| WriteOutcome::Unavailable {
+    let Ok(Some(mut session)) = tokio::time::timeout_at(deadline, slot.checkout()).await else {
+        return BatchWriteOutcome::unresolved(
+            targets.len(),
+            WriteOutcome::Unavailable {
                 reason: "device is busy with another command; try again".to_owned(),
-            })
-            .collect();
+            },
+        );
     };
     match tokio::time::timeout_at(
         deadline,
-        write_locked(&mut guard, &ep, pool.port, targets, deadline),
+        write_session(&mut session.connection, &ep, pool.port, targets, deadline),
     )
     .await
     {
-        Ok(outcomes) => outcomes,
+        Ok(outcomes) => {
+            session.recycle();
+            outcomes
+        }
         Err(_) => {
-            drop_cached(&mut guard).await;
-            unknown_outcomes(
+            drop_cached(&mut session.connection).await;
+            BatchWriteOutcome::unresolved(
                 targets.len(),
-                "LAN batch did not resolve before the deadline",
+                WriteOutcome::Unknown {
+                    reason: "LAN batch did not resolve before the deadline".to_owned(),
+                },
             )
         }
     }
 }
 
-async fn write_locked(
+async fn write_session(
     guard: &mut Option<CachedConn>,
     ep: &LanEndpoint<'_>,
     port: u16,
     targets: &[(u16, bool)],
     deadline: Instant,
-) -> Vec<WriteOutcome> {
+) -> BatchWriteOutcome {
     if let Err(reason) = ensure_connected(
         guard,
         ep.vendor_id,
@@ -74,25 +93,25 @@ async fn write_locked(
     )
     .await
     {
-        return targets
-            .iter()
-            .map(|_| WriteOutcome::Unavailable {
-                reason: reason.clone(),
-            })
-            .collect();
+        return BatchWriteOutcome::unresolved(targets.len(), WriteOutcome::Unavailable { reason });
     }
     let Some(conn) = guard.as_ref() else {
-        return unknown_outcomes(targets.len(), "LAN connection slot unexpectedly empty");
+        return BatchWriteOutcome::unresolved(
+            targets.len(),
+            WriteOutcome::Unavailable {
+                reason: "LAN connection slot unexpectedly empty".to_owned(),
+            },
+        );
     };
     let mut listener = conn.device.listener();
     let remaining = deadline.saturating_duration_since(Instant::now());
     if remaining.is_zero() {
-        return targets
-            .iter()
-            .map(|_| WriteOutcome::Unavailable {
+        return BatchWriteOutcome::unresolved(
+            targets.len(),
+            WriteOutcome::Unavailable {
                 reason: "LAN write timed out before it could be sent".to_owned(),
-            })
-            .collect();
+            },
+        );
     }
     let dps = targets
         .iter()
@@ -110,15 +129,6 @@ async fn write_locked(
     crate::lan_confirm::resolve_many(guard, &mut listener, ep, port, targets, deadline).await
 }
 
-fn unknown_outcomes(count: usize, reason: &str) -> Vec<WriteOutcome> {
-    (0..count)
-        .map(|_| WriteOutcome::Unknown {
-            reason: reason.to_owned(),
-            observed: Vec::new(),
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -127,8 +137,8 @@ mod tests {
     async fn busy_slot_returns_unavailable_for_every_target_within_budget() {
         let pool = LanPool::new();
         let slot = pool.slot("home:busy").await;
-        let _held = slot.lock().await;
-        let outcomes = write_batch_with_budget(
+        let _held = slot.checkout().await.expect("socket available");
+        let outcomes = write_batch_before(
             &pool,
             LanEndpoint {
                 device_key: "home:busy",
@@ -138,12 +148,13 @@ mod tests {
                 local_key: b"0123456789abcdef",
             },
             &[(1, true), (2, false)],
-            Duration::from_millis(50),
+            Instant::now() + Duration::from_millis(50),
         )
         .await;
-        assert_eq!(outcomes.len(), 2);
+        assert_eq!(outcomes.outcomes.len(), 2);
         assert!(
             outcomes
+                .outcomes
                 .iter()
                 .all(|outcome| matches!(outcome, WriteOutcome::Unavailable { .. }))
         );

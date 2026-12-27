@@ -1,6 +1,6 @@
 //! Advanced settings group: diagnostics, optional cloud slots, backups, and audit history.
 
-use crate::gui_backup::{build_audit_expander, build_backup_expander};
+use crate::gui_backup::{AuditRows, build_backup_expander};
 use crate::gui_diagnostics::build_diagnostics_expanders;
 use crate::gui_helpers::{
     UiCtx, action_btn, destructive_btn, empty_row, field_entry, plain_expander, plain_row, s,
@@ -10,7 +10,7 @@ use adw::prelude::*;
 use libadwaita as adw;
 use serde_json::json;
 
-pub fn build_advanced_group(ctx: &UiCtx) -> adw::PreferencesGroup {
+pub fn build_advanced_group(ctx: &UiCtx) -> (adw::PreferencesGroup, AuditRows) {
     let group = section_group(
         "Advanced",
         Some("Optional cloud slots, diagnostics, profile inspection, backups, and audit history."),
@@ -20,8 +20,9 @@ pub fn build_advanced_group(ctx: &UiCtx) -> adw::PreferencesGroup {
     }
     group.add(&build_cloud_expander(ctx));
     group.add(&build_backup_expander(ctx));
-    group.add(&build_audit_expander(ctx));
-    group
+    let audit = AuditRows::new(&ctx.snapshot);
+    group.add(&audit.expander);
+    (group, audit)
 }
 
 fn build_cloud_expander(ctx: &UiCtx) -> adw::ExpanderRow {
@@ -103,7 +104,7 @@ fn build_cloud_expander(ctx: &UiCtx) -> adw::ExpanderRow {
             "All local devices run offline on LAN with zero cloud dependency.",
         ));
     } else {
-        for acct in &accounts {
+        for acct in accounts {
             let aid = s(acct, "id");
             let row = plain_row(
                 &format!("{} ({})", s(acct, "label"), s(acct, "region")),

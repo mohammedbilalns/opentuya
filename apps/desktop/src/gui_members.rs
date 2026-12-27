@@ -32,9 +32,9 @@ pub(crate) fn build_invite_expander(ctx: &UiCtx) -> adw::ExpanderRow {
 
     let checks: Rc<RefCell<Vec<(String, gtk::CheckButton)>>> = Rc::new(RefCell::new(Vec::new()));
     for ch in ctx.arr("channels") {
-        let cid = s(&ch, "id");
+        let cid = s(ch, "id");
         let chk = gtk::CheckButton::new();
-        let row = plain_row(&s(&ch, "name"), Some("Include in guest grant snapshot"));
+        let row = plain_row(&s(ch, "name"), Some("Include in guest grant snapshot"));
         row.add_prefix(&chk);
         row.set_activatable_widget(Some(&chk));
         expander.add_row(&row);
@@ -134,7 +134,7 @@ pub(crate) fn build_members_expander(ctx: &UiCtx) -> adw::ExpanderRow {
         ));
         return expander;
     }
-    for m in &members {
+    for m in members {
         let uid = s(m, "user_id");
         let row = plain_row(
             &s(m, "name"),

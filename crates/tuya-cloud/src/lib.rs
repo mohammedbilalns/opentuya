@@ -2,6 +2,7 @@
 
 pub mod account;
 pub mod native_sharing;
+pub mod openapi;
 pub mod sync;
 
 pub use account::{
@@ -13,6 +14,10 @@ pub use native_sharing::{
     NativeSharingProvider, VENDOR_APP_FALLBACK_HINT, disconnect_cloud_account,
     explain_native_denial, invite_native_member_with_readback, native_section_mode,
     remove_native_member_with_readback, update_native_role_with_readback,
+};
+pub use openapi::{
+    CloudCredentials, CurlOpenApiClient, EMPTY_BODY_SHA256, OpenApiHttp,
+    fetch_devices_as_tinytuya_json, region_endpoint, sign_get_request,
 };
 pub use sync::{
     CloudSyncSource, FallbackDecision, LocalDeviceState, ResyncReport, SyncPage, SyncSnapshot,
